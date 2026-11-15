@@ -1,5 +1,3 @@
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/siddhntt/LifeLink)
-
 # LifeLink – Smart Blood Donation & Emergency Response Platform
 
 LifeLink is a full-stack blood donation coordination platform focused on **real-time emergency donor matching**. It connects verified hospitals with eligible, available donors using intelligent filtering, smart prioritization, push notifications, automatic radius expansion, and live Socket.IO tracking.
