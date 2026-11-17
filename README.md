@@ -1,6 +1,14 @@
 # LifeLink – Smart Blood Donation & Emergency Response Platform
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge&logo=render&logoColor=white)](https://lifelink-1-n7oy.onrender.com/)
+[![API Status](https://img.shields.io/badge/API-Live-success?style=for-the-badge&logo=fastapi&logoColor=white)](https://lifelink-70bj.onrender.com/api/docs)
+
 LifeLink is a full-stack blood donation coordination platform focused on **real-time emergency donor matching**. It connects verified hospitals with eligible, available donors using intelligent filtering, smart prioritization, push notifications, automatic radius expansion, and live Socket.IO tracking.
+
+> **🌐 Live Deployment Links:**
+> - **Web Application:** [https://lifelink-1-n7oy.onrender.com/](https://lifelink-1-n7oy.onrender.com/)
+> - **API Service:** [https://lifelink-70bj.onrender.com/api](https://lifelink-70bj.onrender.com/api)
+> - **Swagger API Documentation:** [https://lifelink-70bj.onrender.com/api/docs](https://lifelink-70bj.onrender.com/api/docs)
 
 ## Problem Statement
 
@@ -140,9 +148,15 @@ cd frontend
 npm run dev
 ```
 
+### Local Endpoints:
 - **Frontend:** http://localhost:5173
 - **API:** http://localhost:5000/api
 - **Swagger docs:** http://localhost:5000/api/docs
+
+### Production Endpoints:
+- **Frontend App:** https://lifelink-1-n7oy.onrender.com/
+- **API Base:** https://lifelink-70bj.onrender.com/api
+- **Swagger Docs:** https://lifelink-70bj.onrender.com/api/docs
 
 ## Demo Data
 
