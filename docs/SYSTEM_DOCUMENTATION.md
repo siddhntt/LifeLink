@@ -77,10 +77,10 @@ During critical medical emergencies—such as severe trauma accidents, complex s
 17. **Clinical Eligibility Engine (`eligibilityService.js`)**:
     - **Age Validation**: Rejects users younger than 18 or older than 65 years.
     - **Weight Validation**: Requires minimum weight of 45 kg.
-    - **Cooling-Off Cooldown**: Enforces mandatory 90-day interval between donations.
+    - **Cooling-Off Cooldown**: Enforces the mandatory interval between donations: 90 days for men, 120 days for women and for donors who have not stated a gender.
     - **Status Determination**: Automatically evaluates donor into `ELIGIBLE`, `TEMPORARILY_UNAVAILABLE`, or `NEEDS_MEDICAL_REVIEW`.
 18. **Next Eligible Date Countdown**: Donors in cooling-off period see a live countdown calculation:
-    $$\text{Next Date} = \text{lastDonationDate} + 90 \text{ days}$$
+    $$\text{Next Date} = \text{lastDonationDate} + 90 \text{ or } 120 \text{ days}$$
 19. **Donor Availability Toggle**: Donors switch between `AVAILABLE` and `NOT_AVAILABLE`. When not available, they are excluded from emergency scoring and push notifications.
 20. **One-Tap Response Interface**: Donors can accept or reject emergency requests in one click.
 21. **Donation History & Digital Certificate References**: Keeps an immutable timeline of completed donations with blood bank name, city, donation type, date, and certificate identifier.
@@ -96,7 +96,7 @@ During critical medical emergencies—such as severe trauma accidents, complex s
 ### 2.4. Blood Bank & Inventory Operations
 23. **Stock Level Matrix**: Tracks all 8 blood groups across 3 component types: **Whole Blood**, **Platelets**, and **Plasma**.
 24. **ACID Transaction Unit Reservations**:
-    - `reserve`: Decrements `availableUnits`, increments `reservedUnits` inside a `prisma.$transaction`.
+    - `reserve`: Decrements `availableUnits`, increments `reservedUnits` in one conditional `UPDATE`, so simultaneous requests cannot take the same unit.
     - `release`: Reverses reserved units back to available units.
     - `mark_expired`: Marks spoiled units as expired with 0 available units.
 25. **Expiry Date & Shelf-Life Tracking**: Every inventory item records collection date and expiration date.
@@ -219,7 +219,7 @@ The database consists of **18 relational models** and **15 custom enums**:
 7. `EligibilityStatus`: `ELIGIBLE`, `TEMPORARILY_UNAVAILABLE`, `NEEDS_MEDICAL_REVIEW`
 8. `Urgency`: `NORMAL`, `URGENT`, `EMERGENCY`
 9. `BloodRequestStatus`: `CREATED`, `SEARCHING`, `PARTIALLY_FULFILLED`, `FULFILLED`, `CANCELLED`, `EXPIRED`
-10. `DonorResponseStatus`: `NOTIFIED`, `VIEWED`, `ACCEPTED`, `REJECTED`, `NO_SHOW`, `ARRIVED`, `DONATION_COMPLETED`, `EXPIRED`
+10. `DonorResponseStatus`: `NOTIFIED`, `VIEWED`, `ACCEPTED`, `REJECTED`, `NO_SHOW`, `ARRIVED`, `DEFERRED`, `DONATION_COMPLETED`, `EXPIRED`
 11. `DonationType`: `WHOLE_BLOOD`, `PLATELETS`, `PLASMA`
 12. `DonationStatus`: `SCHEDULED`, `COMPLETED`, `CANCELLED`, `DEFERRED`
 13. `InventoryStatus`: `AVAILABLE`, `RESERVED`, `EXPIRED`, `USED`
@@ -280,7 +280,7 @@ The database consists of **18 relational models** and **15 custom enums**:
 - `src/routes/notificationRoutes.js`: Notification inbox routes.
 - `src/services/emergencyService.js`: Expanding radius dispatch engine, FCM push, socket multicasting.
 - `src/services/scoringService.js`: 4-factor donor prioritization algorithm.
-- `src/services/eligibilityService.js`: Clinical criteria (age, weight, 90-day cooldown).
+- `src/services/eligibilityService.js`: Clinical criteria (age, weight, 90/120-day cooldown).
 - `src/services/donorFilterService.js`: Haversine distance filtering and compatibility check.
 - `src/services/inventoryService.js`: ACID transaction reservations and stock adjustments.
 - `src/services/appointmentService.js`: Slot capacity check and booking management.

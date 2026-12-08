@@ -4,15 +4,14 @@ const bloodGroupEnum = z.enum([
   'A_POS', 'A_NEG', 'B_POS', 'B_NEG', 'AB_POS', 'AB_NEG', 'O_POS', 'O_NEG',
 ]);
 
-const roleEnum = z.enum(['DONOR', 'HOSPITAL', 'BLOOD_BANK', 'CAMP_ORGANIZER', 'ADMIN']);
+// Roles a user may choose for themselves. ADMIN is never self-assignable.
+const publicRoleEnum = z.enum(['DONOR', 'HOSPITAL', 'BLOOD_BANK', 'CAMP_ORGANIZER']);
 
 const authVerifySchema = z.object({
   idToken: z.string().min(1),
-  role: roleEnum.optional(),
+  role: publicRoleEnum.optional(),
   fullName: z.string().min(2).max(100).optional(),
 });
-
-const publicRoleEnum = z.enum(['DONOR', 'HOSPITAL', 'BLOOD_BANK', 'CAMP_ORGANIZER']);
 
 const emailRegisterSchema = z.object({
   fullName: z.string().min(2).max(100),
@@ -72,6 +71,23 @@ const bloodBankSchema = z.object({
   longitude: z.number().min(-180).max(180),
   contactPhone: z.string().min(10).max(15),
   contactEmail: z.string().email().optional(),
+});
+
+// Optional text a user may blank out: '' is stored as null.
+const clearable = (schema) =>
+  z.preprocess((value) => (value === '' ? null : value), schema.nullable().optional());
+
+// Profile updates accept only the registration fields. Zod strips everything else,
+// so verificationStatus, userId, etc. can never be set from the request body.
+const hospitalUpdateSchema = hospitalSchema.partial().extend({
+  registrationNumber: clearable(z.string().max(100)),
+  licenseNumber: clearable(z.string().max(100)),
+  contactEmail: clearable(z.string().email()),
+});
+
+const bloodBankUpdateSchema = bloodBankSchema.partial().extend({
+  registrationNumber: clearable(z.string().max(100)),
+  contactEmail: clearable(z.string().email()),
 });
 
 const ngoSchema = z.object({
@@ -156,6 +172,8 @@ const bloodRequestSchema = z.object({
   instructions: z.string().max(1000).optional(),
 });
 
+const bloodRequestUpdateSchema = bloodRequestSchema.partial();
+
 const inventoryUpdateSchema = z.object({
   action: z.enum(['reserve', 'release', 'mark_expired']).optional(),
   units: z.number().int().min(1).max(100).optional(),
@@ -175,7 +193,7 @@ const donationRecordSchema = z.object({
 });
 
 const donorStatusUpdateSchema = z.object({
-  status: z.enum(['ARRIVED', 'DONATION_COMPLETED', 'NO_SHOW']),
+  status: z.enum(['ARRIVED', 'DONATION_COMPLETED', 'NO_SHOW', 'DEFERRED']),
 });
 
 const nearbySchema = z.object({
@@ -195,7 +213,9 @@ module.exports = {
   donorProfileSchema,
   availabilitySchema,
   hospitalSchema,
+  hospitalUpdateSchema,
   bloodBankSchema,
+  bloodBankUpdateSchema,
   ngoSchema,
   emergencyRequestSchema,
   donorResponseSchema,
@@ -206,6 +226,7 @@ module.exports = {
   deviceTokenSchema,
   bloodSearchSchema,
   bloodRequestSchema,
+  bloodRequestUpdateSchema,
   inventoryUpdateSchema,
   donationRecordSchema,
   donorStatusUpdateSchema,

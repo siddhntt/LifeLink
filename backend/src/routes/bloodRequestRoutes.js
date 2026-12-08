@@ -2,7 +2,7 @@ const express = require('express');
 const bloodRequestController = require('../controllers/bloodRequestController');
 const { authenticate, authorize } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { bloodRequestSchema } = require('../validators/schemas');
+const { bloodRequestSchema, bloodRequestUpdateSchema } = require('../validators/schemas');
 const { asyncHandler } = require('../utils/helpers');
 
 const router = express.Router();
@@ -98,7 +98,7 @@ router.get('/:id', asyncHandler(bloodRequestController.getBloodRequest));
  *       200:
  *         description: Request updated
  */
-router.patch('/:id', asyncHandler(bloodRequestController.updateBloodRequest));
+router.patch('/:id', validate(bloodRequestUpdateSchema), asyncHandler(bloodRequestController.updateBloodRequest));
 
 /**
  * @swagger

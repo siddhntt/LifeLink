@@ -32,6 +32,7 @@ export const emergencyAPI = {
   respond: (id, response) => api.post(`/emergency-requests/${id}/respond`, { response }),
   updateDonorStatus: (id, responseId, status) =>
     api.patch(`/emergency-requests/${id}/responses/${responseId}`, { status }),
+  getNearbyStock: (id) => api.get(`/emergency-requests/${id}/nearby-stock`),
   getDonorLocation: (id) => api.get(`/emergency-requests/${id}/donor-location`),
 };
 

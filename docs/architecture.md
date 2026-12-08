@@ -92,7 +92,7 @@ sequenceDiagram
     ES->>DFS: filterEligibleDonors(bloodGroup, newRadius)
     ES->>SIO: emit("emergency:radius-expanded")
 
-    Note over ES: When acceptedUnits >= requiredUnits
+    Note over ES: When donated units >= requiredUnits
     ES->>ES: markFulfilled()
     ES->>SIO: emit("emergency:fulfilled")
 ```

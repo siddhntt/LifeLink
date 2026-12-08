@@ -169,7 +169,7 @@ The `AuditLog` model tracks critical operations:
 | Action | Triggered When |
 |--------|---------------|
 | `EMERGENCY_CREATED` | Hospital creates emergency request |
-| `EMERGENCY_FULFILLED` | Sufficient donors accept |
+| `EMERGENCY_FULFILLED` | All required units donated |
 | `EMERGENCY_CANCELLED` | Hospital cancels request |
 | `HOSPITAL_VERIFIED` | Admin verifies hospital |
 | `BLOOD_BANK_VERIFIED` | Admin verifies blood bank |

@@ -110,22 +110,22 @@ A donor can respond with:
 4. Update donor's profile stats (`responseCount`, `acceptCount`)
 5. Set `activeEmergencyId` on the donor profile if accepted
 6. Emit Socket.IO event: `emergency:donor-response`
-7. If `acceptedUnits >= requiredUnits` → mark as `FULFILLED`
+7. When `acceptedUnits` reaches `requiredUnits`, the search pauses and further acceptances are refused (`409 ENOUGH_DONORS`). The request stays active until the blood is donated.
 
 ### 7. Radius Expansion
 
-**Function:** `emergencyService.scheduleRadiusExpansion(emergencyId, stages, currentStage)`
+**Function:** `emergencyService.processDueSearches()`, run every 15 seconds by `scheduler.js`
 
 If not enough donors respond within the configured wait time:
 
-1. A timer fires after `responseWaitMs` (default: 5 minutes per stage)
-2. Check if the request is still active and not fulfilled
+1. A request is due when `responseWaitMs` (default: 5 minutes per stage) has passed since its last search. Times are read from the database, so a server restart does not lose the search.
+2. Skip requests that have ended or already have enough accepted donors
 3. Expand to the next radius stage
 4. Create `EmergencyRadiusLog` record documenting the expansion
 5. Update `currentRadiusKm` on the emergency request
-6. Run `filterAndNotifyDonors()` with the new radius (excluding already-notified donors)
+6. Run `searchAndNotify()` with the new radius (excluding already-notified donors)
 7. Emit Socket.IO event: `emergency:radius-expanded`
-8. Schedule the next expansion (if more stages exist)
+8. The next stage becomes due after its own wait time (if more stages exist)
 
 **Default radius stages (configurable in DB):**
 
@@ -145,7 +145,8 @@ The hospital sees a real-time dashboard showing:
 - Current search radius
 - Donor list with names, distances, scores, and statuses
 - Radius expansion history timeline
-- Buttons to mark donors as `ARRIVED` or `DONATION_COMPLETED`
+- Nearby blood banks holding the required group (same-group, unexpired whole blood), with a number to call
+- Buttons to mark donors as `ARRIVED`, `NO_SHOW`, `DEFERRED` or `DONATION_COMPLETED`
 
 All updates arrive via Socket.IO events — no polling needed.
 
@@ -154,14 +155,18 @@ All updates arrive via Socket.IO events — no polling needed.
 **Endpoint:** `PATCH /api/emergencies/:id/responses/:responseId`
 
 Hospital staff can update a donor's status:
-- `ARRIVED` — Donor has arrived at the hospital
-- `DONATION_COMPLETED` — Donation successfully completed
+- `ARRIVED` — Donor has arrived at the hospital (only after `ACCEPTED`)
+- `DONATION_COMPLETED` — Donation successfully completed (only after `ARRIVED`)
+- `NO_SHOW` — Donor accepted but never came (only after `ACCEPTED`)
+- `DEFERRED` — Donor came but could not donate, e.g. failed the medical check (only after `ARRIVED`)
+
+`NO_SHOW` and `DEFERRED` give the unit back, free the donor, alert donors who have not answered again, and restart the search.
 
 ### 10. Fulfillment
 
-When `acceptedUnits >= requiredUnits`:
-1. Emergency status changes to `FULFILLED`
-2. Radius expansion timer is cancelled
+When the number of `DONATION_COMPLETED` donors reaches `requiredUnits`:
+1. Emergency status changes to `FULFILLED` (`PARTIALLY_FULFILLED` while only some units are donated)
+2. Radius expansion stops
 3. No further notifications are sent
 4. Audit log entry created: `EMERGENCY_FULFILLED`
 5. Socket.IO event emitted: `emergency:fulfilled`
@@ -170,9 +175,9 @@ When `acceptedUnits >= requiredUnits`:
 
 **Function:** `scheduler.js` (runs via `node-cron`)
 
-- Every 10 minutes: check for expired requests (`expiresAt < now`, status still active)
+- Every hour: check for expired requests (`expiresAt < now`, status still active)
 - Mark expired requests as `EXPIRED`
-- Cancel any pending radius expansion timers
+- Free donors who were committed to an ended request
 
 ### 12. Cancellation
 
@@ -181,8 +186,9 @@ When `acceptedUnits >= requiredUnits`:
 A hospital can cancel an active request:
 1. Status changes to `CANCELLED`
 2. `cancelledAt` timestamp recorded
-3. Audit log entry: `EMERGENCY_CANCELLED`
-4. Socket.IO event: `emergency:cancelled`
+3. Donors on their way are notified and become available for other emergencies
+4. Audit log entry: `EMERGENCY_CANCELLED`
+5. Socket.IO event: `emergency:cancelled`
 
 ## Socket.IO Events
 
@@ -191,10 +197,10 @@ A hospital can cancel an active request:
 | `emergency:notification-sent` | Server → Client | `{ requestId, donorCount }` | After batch notifications sent |
 | `emergency:donor-response` | Server → Client | `{ requestId, donorProfileId, response, donorName }` | Donor accepts/rejects |
 | `emergency:radius-expanded` | Server → Client | `{ requestId, fromRadius, toRadius, newDonorsNotified }` | Auto-expansion fires |
-| `emergency:fulfilled` | Server → Client | `{ requestId, acceptedUnits }` | Sufficient donors accepted |
+| `emergency:fulfilled` | Server → Client | `{ requestId, acceptedUnits, requiredUnits }` | All required units donated |
 | `emergency:cancelled` | Server → Client | `{ requestId, status }` | Hospital cancels request |
 
-Clients join an emergency room via: `socket.emit('join-emergency', emergencyId)`
+Clients join an emergency room via: `socket.emit('join-emergency', emergencyId)`. A hospital can only join rooms of its own requests.
 
 ## Duplicate Detection
 

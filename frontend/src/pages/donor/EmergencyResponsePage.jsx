@@ -164,6 +164,10 @@ export default function EmergencyResponsePage() {
   const lastPositionRef = useRef(null);
   const lastSentTimeRef = useRef(0);
 
+  // The GPS callback outlives renders, so it reads the connection state from a ref
+  const connectedRef = useRef(connected);
+  useEffect(() => { connectedRef.current = connected; }, [connected]);
+
   useEffect(() => {
     emergencyAPI.get(id).then(({ data }) => {
       const req = data.data;
@@ -244,7 +248,7 @@ export default function EmergencyResponsePage() {
         lastPositionRef.current = { latitude, longitude };
         setDonorPos({ latitude, longitude });
 
-        if (connected) {
+        if (connectedRef.current) {
           emit('donor:location-update', {
             requestId: id,
             latitude,
@@ -274,7 +278,7 @@ export default function EmergencyResponsePage() {
         maximumAge: 5000,
       }
     );
-  }, [id]);
+  }, [id, emit]);
 
   // Cleanup watch on unmount
   useEffect(() => {
@@ -305,6 +309,8 @@ export default function EmergencyResponsePage() {
   if (!request) return <DashboardLayout><p>Emergency request not found</p></DashboardLayout>;
 
   const isActive = !['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(request.status);
+  const myStatus = request.donorResponses?.[0]?.status;
+  const canRespond = isActive && !hasAccepted && ['NOTIFIED', 'VIEWED'].includes(myStatus);
   const trackingUi = STATUS_UI[trackingStatus];
   const TrackingIcon = trackingUi.icon;
 
@@ -329,7 +335,7 @@ export default function EmergencyResponsePage() {
         </div>
 
         {/* Accept / Decline (shown if not yet accepted) */}
-        {!hasAccepted && isActive && (
+        {canRespond && (
           <div className="flex gap-3">
             <button onClick={() => respond('ACCEPTED')} disabled={responding}
               className="flex-1 rounded-xl bg-green-600 py-3 font-semibold text-white hover:bg-green-700 disabled:opacity-50 transition-colors">
@@ -437,6 +443,12 @@ export default function EmergencyResponsePage() {
               <ExternalLink className="h-4 w-4" />
               Open in Google Maps
             </a>
+          </div>
+        )}
+
+        {myStatus === 'DONATION_COMPLETED' && (
+          <div className="rounded-xl bg-green-50 p-4 text-center text-green-800 ring-1 ring-green-200">
+            <p className="font-medium">Thank you. Your donation has been recorded.</p>
           </div>
         )}
 

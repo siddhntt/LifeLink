@@ -30,46 +30,33 @@ async function updateInventory(inventoryId, bloodBankId, data) {
   return updated;
 }
 
-async function reserveUnits(inventoryId, bloodBankId, units) {
-  return prisma.$transaction(async (tx) => {
-    const item = await tx.bloodInventory.findFirst({
-      where: { id: inventoryId, bloodBankId, status: 'AVAILABLE' },
-    });
+// Move units between two counters. The quantity check is part of the UPDATE itself,
+// so two simultaneous reservations can never take the same unit.
+async function moveUnits(inventoryId, bloodBankId, units, from, to, where = {}) {
+  const moved = await prisma.bloodInventory.updateMany({
+    where: { id: inventoryId, bloodBankId, [from]: { gte: units }, ...where },
+    data: { [from]: { decrement: units }, [to]: { increment: units } },
+  });
 
-    if (!item) throw new AppError('Inventory item not found', 404, 'NOT_FOUND');
-    if (item.availableUnits < units) {
-      throw new AppError('Insufficient available units', 400, 'INSUFFICIENT_UNITS');
-    }
+  const item = await prisma.bloodInventory.findFirst({
+    where: { id: inventoryId, bloodBankId, ...where },
+  });
+  if (!item) throw new AppError('Inventory item not found', 404, 'NOT_FOUND');
+  if (!moved.count) {
+    const label = from === 'availableUnits' ? 'available' : 'reserved';
+    throw new AppError(`Insufficient ${label} units`, 400, 'INSUFFICIENT_UNITS');
+  }
+  return item;
+}
 
-    return tx.bloodInventory.update({
-      where: { id: inventoryId },
-      data: {
-        availableUnits: { decrement: units },
-        reservedUnits: { increment: units },
-      },
-    });
+function reserveUnits(inventoryId, bloodBankId, units) {
+  return moveUnits(inventoryId, bloodBankId, units, 'availableUnits', 'reservedUnits', {
+    status: 'AVAILABLE',
   });
 }
 
-async function releaseUnits(inventoryId, bloodBankId, units) {
-  return prisma.$transaction(async (tx) => {
-    const item = await tx.bloodInventory.findFirst({
-      where: { id: inventoryId, bloodBankId },
-    });
-
-    if (!item) throw new AppError('Inventory item not found', 404, 'NOT_FOUND');
-    if (item.reservedUnits < units) {
-      throw new AppError('Insufficient reserved units', 400, 'INSUFFICIENT_UNITS');
-    }
-
-    return tx.bloodInventory.update({
-      where: { id: inventoryId },
-      data: {
-        availableUnits: { increment: units },
-        reservedUnits: { decrement: units },
-      },
-    });
-  });
+function releaseUnits(inventoryId, bloodBankId, units) {
+  return moveUnits(inventoryId, bloodBankId, units, 'reservedUnits', 'availableUnits');
 }
 
 async function markExpired(inventoryId, bloodBankId) {
@@ -86,14 +73,20 @@ async function markExpired(inventoryId, bloodBankId) {
   });
 }
 
-async function searchAvailability(bloodGroup, latitude, longitude, radiusKm) {
+async function searchAvailability(bloodGroup, latitude, longitude, radiusKm, componentType) {
   const { haversineDistance } = require('../utils/distance');
 
   const bloodBanks = await prisma.bloodBank.findMany({
     where: { verificationStatus: 'VERIFIED' },
     include: {
       inventory: {
-        where: { bloodGroup, status: 'AVAILABLE', availableUnits: { gt: 0 } },
+        where: {
+          bloodGroup,
+          status: 'AVAILABLE',
+          availableUnits: { gt: 0 },
+          ...(componentType && { componentType }),
+          OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
+        },
       },
     },
   });

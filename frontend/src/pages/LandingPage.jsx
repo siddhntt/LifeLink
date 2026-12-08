@@ -142,7 +142,7 @@ export default function LandingPage() {
                 { icon: MapPin, title: 'Proximity-Based Ranking', description: 'Eligible donors are ranked using a weighted scoring algorithm: distance (40%), eligibility (25%), availability (20%), and response history (15%).' },
                 { icon: Radio, title: 'Push Notifications Sent', description: 'Top-ranked donors within the initial radius receive real-time push notifications via Firebase Cloud Messaging.' },
                 { icon: Clock, title: 'Automatic Radius Expansion', description: 'If not enough donors respond within the configured wait time, the search radius automatically expands to reach more donors.' },
-                { icon: Heart, title: 'Real-Time Fulfillment', description: 'Hospitals track donor responses live. Once enough donors accept, the request is marked fulfilled and notifications stop.' },
+                { icon: Heart, title: 'Real-Time Fulfillment', description: 'Hospitals track donor responses live. The search pauses once enough donors accept, restarts if one drops out, and ends when the blood is donated.' },
               ].map((step, i, arr) => (
                 <WorkflowStep key={step.title} number={i + 1} {...step} isLast={i === arr.length - 1} />
               ))}

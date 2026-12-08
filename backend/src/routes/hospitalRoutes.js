@@ -2,7 +2,7 @@ const express = require('express');
 const hospitalController = require('../controllers/hospitalController');
 const { authenticate, authorize } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { hospitalSchema } = require('../validators/schemas');
+const { hospitalSchema, hospitalUpdateSchema } = require('../validators/schemas');
 const { asyncHandler } = require('../utils/helpers');
 
 const router = express.Router();
@@ -74,7 +74,7 @@ router.get('/profile', authorize('HOSPITAL'), asyncHandler(hospitalController.ge
  *       200:
  *         description: Profile updated
  */
-router.patch('/profile', authorize('HOSPITAL'), asyncHandler(hospitalController.updateProfile));
+router.patch('/profile', authorize('HOSPITAL'), validate(hospitalUpdateSchema), asyncHandler(hospitalController.updateProfile));
 
 /**
  * @swagger

@@ -72,9 +72,22 @@ function initSocketIO(httpServer) {
     }
 
     // ─── Hospital / Admin joins emergency room to receive updates ───────────
-    socket.on('join-emergency', (requestId) => {
-      if (['HOSPITAL', 'ADMIN'].includes(socket.user.role)) {
+    // The room carries live donor locations, so a hospital may only join its own requests.
+    socket.on('join-emergency', async (requestId) => {
+      if (typeof requestId !== 'string') return;
+      try {
+        if (socket.user.role === 'HOSPITAL') {
+          const owned = await prisma.emergencyRequest.findFirst({
+            where: { id: requestId, hospital: { userId: socket.user.id } },
+            select: { id: true },
+          });
+          if (!owned) return;
+        } else if (socket.user.role !== 'ADMIN') {
+          return;
+        }
         socket.join(`emergency-request:${requestId}`);
+      } catch (err) {
+        console.error('[Socket] Join emergency error:', err.message);
       }
     });
 
@@ -121,9 +134,8 @@ function initSocketIO(httpServer) {
     });
 
     // ─── Donor sends live location update ────────────────────────────────────
-    socket.on('donor:location-update', async ({ requestId, latitude, longitude, accuracy }) => {
+    socket.on('donor:location-update', async ({ requestId, latitude, longitude, accuracy } = {}) => {
       if (socket.user.role !== 'DONOR') return;
-      if (!socket.donorProfileId) return;
 
       // Input validation
       if (
@@ -131,6 +143,16 @@ function initSocketIO(httpServer) {
         latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180
       ) {
         return socket.emit('error', { message: 'Invalid coordinates' });
+      }
+
+      // The first update can arrive before donor:join-tracking finishes, or after a
+      // reconnect, so look the donor up here instead of relying on the join.
+      if (!socket.donorProfileId) {
+        const profile = await prisma.donorProfile
+          .findUnique({ where: { userId: socket.user.id }, select: { id: true } })
+          .catch(() => null);
+        if (!profile) return;
+        socket.donorProfileId = profile.id;
       }
 
       // Throttle: ignore updates more frequent than LOCATION_THROTTLE_MS

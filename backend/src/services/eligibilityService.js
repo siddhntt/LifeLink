@@ -5,6 +5,7 @@ const DEFAULT_RULES = {
   maxAge: 65,
   minWeight: 45,
   minDonationIntervalDays: 90,
+  minDonationIntervalDaysFemale: 120,
   deferralConditions: ['recent_surgery', 'recent_illness', 'pregnancy'],
 };
 
@@ -37,8 +38,18 @@ function daysSince(date) {
   return Math.floor(diff / (1000 * 60 * 60 * 24));
 }
 
-async function evaluateDonor(donorProfile) {
-  const rules = await getRules();
+// Indian rules (G.S.R. 166(E), 2020): 90 days for men, 120 days for women.
+// Donors who have not stated a gender get the longer, safer interval.
+function donationIntervalDays(donorProfile, rules) {
+  return donorProfile.gender === 'MALE'
+    ? rules.minDonationIntervalDays
+    : rules.minDonationIntervalDaysFemale;
+}
+
+// Pass rules when evaluating many donors to avoid reloading them each time
+async function evaluateDonor(donorProfile, loadedRules) {
+  const rules = loadedRules || (await getRules());
+  const intervalDays = donationIntervalDays(donorProfile, rules);
   const reasons = [];
 
   const age = calculateAge(donorProfile.dateOfBirth);
@@ -61,8 +72,8 @@ async function evaluateDonor(donorProfile) {
   }
 
   const daysSinceDonation = daysSince(donorProfile.lastDonationDate);
-  if (daysSinceDonation < rules.minDonationIntervalDays) {
-    const remaining = rules.minDonationIntervalDays - daysSinceDonation;
+  if (daysSinceDonation < intervalDays) {
+    const remaining = intervalDays - daysSinceDonation;
     reasons.push(`Must wait ${remaining} more days since last donation`);
   }
 
@@ -74,10 +85,10 @@ async function evaluateDonor(donorProfile) {
   }
 
   const nextEligibleDate =
-    daysSinceDonation < rules.minDonationIntervalDays && donorProfile.lastDonationDate
+    daysSinceDonation < intervalDays && donorProfile.lastDonationDate
       ? new Date(
           new Date(donorProfile.lastDonationDate).getTime() +
-            rules.minDonationIntervalDays * 24 * 60 * 60 * 1000
+            intervalDays * 24 * 60 * 60 * 1000
         )
       : null;
 
@@ -108,10 +119,38 @@ async function updateDonorEligibility(donorProfileId) {
   });
 }
 
+/**
+ * Re-check stored statuses that change with time: cooldowns end and donors age.
+ * NEEDS_MEDICAL_REVIEW is left alone because it needs a person to clear it.
+ */
+async function refreshEligibility() {
+  const rules = await getRules();
+  const donors = await prisma.donorProfile.findMany({
+    where: { eligibilityStatus: { in: ['ELIGIBLE', 'TEMPORARILY_UNAVAILABLE'] } },
+  });
+
+  let changed = 0;
+  for (const donor of donors) {
+    const { status, reasons } = await evaluateDonor(donor, rules);
+    if (status === donor.eligibilityStatus) continue;
+    await prisma.donorProfile.update({
+      where: { id: donor.id },
+      data: {
+        eligibilityStatus: status,
+        eligibilityReason: reasons.join('; ') || null,
+        eligibilityCheckedAt: new Date(),
+      },
+    });
+    changed++;
+  }
+  return changed;
+}
+
 module.exports = {
   getRules,
   evaluateDonor,
   updateDonorEligibility,
+  refreshEligibility,
   calculateAge,
   daysSince,
   DEFAULT_RULES,

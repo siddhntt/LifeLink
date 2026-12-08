@@ -121,6 +121,7 @@ async function updateMe(req, res) {
       ...(fullName && { fullName }),
       ...(email && { email }),
     },
+    omit: { passwordHash: true },
   });
   sendSuccess(res, user, 'Profile updated');
 }

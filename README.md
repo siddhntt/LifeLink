@@ -133,7 +133,7 @@ Fill in `DATABASE_URL`, Firebase credentials, and JWT secret. See `.env.example`
 cd backend
 npm run db:generate    # Generate Prisma client
 npm run db:migrate     # Run migrations
-npm run db:seed        # Seed demo data
+npm run db:seed        # Seed demo data (deletes all existing data first)
 ```
 
 ### 4. Run development servers
@@ -159,6 +159,8 @@ npm run dev
 - **Swagger Docs:** https://lifelink-70bj.onrender.com/api/docs
 
 ## Demo Data
+
+All demo accounts share one password. Set `SEED_PASSWORD` before seeding to choose it; otherwise a random one is printed when the seed finishes. Never seed a database that real users can reach with a password that has been shared.
 
 The seed script creates labeled demo accounts. Firebase UIDs are placeholders — use real Firebase phone auth in development:
 
@@ -188,13 +190,17 @@ Tests cover:
 - Haversine distance calculation (same point, cross-city, edge cases)
 - Eligibility engine (age, weight, cooldown, missing data)
 - Donor scoring (distance score, eligibility score, ranking order)
+- The full emergency flow, access control and stock reservation against a real database
+
+The last group is skipped unless `TEST_DATABASE_URL` points to an empty, throwaway PostgreSQL database with the schema applied (`npm run db:push`). **Every row in it is deleted.**
 
 ## Emergency Workflow
 
 ```
 Hospital creates request → System filters eligible donors → Ranks by weighted score
 → Sends FCM notifications → Donors respond (accept/reject) → Socket.IO live updates
-→ If insufficient responses → Auto-expands radius → Repeats filtering → Fulfilled
+→ If insufficient responses → Auto-expands radius → Repeats filtering
+→ Donor arrives → Donates → Fulfilled (a no-show or deferral restarts the search)
 ```
 
 See [docs/emergency-workflow.md](docs/emergency-workflow.md) for the complete step-by-step documentation.

@@ -1,7 +1,35 @@
 const cron = require('node-cron');
 const prisma = require('../config/database');
+const { processDueSearches, releaseStaleDonors } = require('../services/emergencyService');
+const { refreshEligibility } = require('../services/eligibilityService');
+
+const SEARCH_SWEEP_MS = 15 * 1000;
+
+// Expand emergency searches that are due. Runs once at startup to catch up after a restart.
+function startEmergencySweep() {
+  let running = false;
+  const sweep = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await processDueSearches();
+    } catch (err) {
+      console.error('[Sweep] Emergency search sweep failed:', err.message);
+    } finally {
+      running = false;
+    }
+  };
+
+  releaseStaleDonors().catch((err) =>
+    console.error('[Sweep] Releasing donors failed:', err.message)
+  );
+  sweep();
+  setInterval(sweep, SEARCH_SWEEP_MS);
+}
 
 function startScheduledJobs() {
+  startEmergencySweep();
+
   cron.schedule('0 * * * *', async () => {
     try {
       const expired = await prisma.emergencyRequest.updateMany({
@@ -14,8 +42,19 @@ function startScheduledJobs() {
       if (expired.count > 0) {
         console.log(`[Cron] Expired ${expired.count} emergency requests`);
       }
+      await releaseStaleDonors();
     } catch (err) {
       console.error('[Cron] Emergency expiry job failed:', err.message);
+    }
+  });
+
+  // Daily: donors whose cooldown has ended become eligible again
+  cron.schedule('30 0 * * *', async () => {
+    try {
+      const changed = await refreshEligibility();
+      if (changed > 0) console.log(`[Cron] Updated eligibility of ${changed} donors`);
+    } catch (err) {
+      console.error('[Cron] Eligibility refresh job failed:', err.message);
     }
   });
 

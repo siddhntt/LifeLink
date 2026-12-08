@@ -75,10 +75,11 @@ function FitBounds({ hospital, donor }) {
 export default function EmergencyRequestDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { on, emit } = useSocket();
+  const { on, emit, connected } = useSocket();
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [updatingResponse, setUpdatingResponse] = useState(null);
+  const [stock, setStock] = useState(null); // null = not loaded, [] = none found
 
   // Live tracking state
   const [donorLocation, setDonorLocation] = useState(null);
@@ -105,12 +106,21 @@ export default function EmergencyRequestDetail() {
       .catch(() => {}); // not critical
   }, [id]);
 
+  // Blood banks that already hold this blood group
+  useEffect(() => {
+    emergencyAPI.getNearbyStock(id).then(({ data }) => setStock(data.data)).catch(() => {});
+  }, [id]);
+
+  // Join the emergency-specific room, again after every reconnect
+  useEffect(() => {
+    if (!connected) return undefined;
+    emit('join-emergency', id);
+    return () => emit('leave-emergency', id);
+  }, [id, connected, emit]);
+
   // Initial load + socket event subscriptions
   useEffect(() => {
     load();
-
-    // Join the emergency-specific room
-    emit('join-emergency', id);
 
     // Subscribe to emergency events via global socket
     const unsubs = [
@@ -140,11 +150,8 @@ export default function EmergencyRequestDetail() {
       }),
     ];
 
-    return () => {
-      emit('leave-emergency', id);
-      unsubs.forEach((u) => u());
-    };
-  }, [id, load, on, emit]);
+    return () => unsubs.forEach((u) => u());
+  }, [id, load, on]);
 
   // Fetch actual driving route when donor location updates
   useEffect(() => {
@@ -196,6 +203,7 @@ export default function EmergencyRequestDetail() {
   const rejected = responses.filter((r) => r.status === 'REJECTED').length;
   const arrived = responses.filter((r) => ['ARRIVED', 'DONATION_COMPLETED'].includes(r.status)).length;
   const completed = responses.filter((r) => r.status === 'DONATION_COMPLETED').length;
+  const onTheWay = responses.filter((r) => ['ACCEPTED', 'ARRIVED'].includes(r.status));
   const isActive = !['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(request.status);
 
   const hospital = request.hospital;
@@ -269,8 +277,50 @@ export default function EmergencyRequestDetail() {
         </div>
       )}
 
+      {/* Tested blood already in a blood bank is faster than any donor */}
+      {isActive && stock && (
+        <div className="mb-6 rounded-xl bg-white p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 font-semibold text-gray-900">
+            <Droplets className="h-5 w-5 text-red-600" />
+            {BLOOD_GROUP_LABELS[request.bloodGroup]} whole blood in nearby blood banks
+          </h2>
+          {stock.length ? (
+            <>
+              <p className="mt-1 text-sm text-gray-500">Call to confirm the units are still available before sending anyone.</p>
+              <div className="mt-3 space-y-2">
+                {stock.map((bank) => (
+                  <div key={bank.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 p-3">
+                    <div>
+                      <p className="font-medium text-gray-900">{bank.name}</p>
+                      <p className="text-xs text-gray-500">
+                        {bank.distanceKm.toFixed(1)} km · {bank.lastUpdated ? `Stock updated ${formatDateTime(bank.lastUpdated)}` : 'Stock update time unknown'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-bold text-red-600">{bank.availableUnits} {bank.availableUnits === 1 ? 'unit' : 'units'}</span>
+                      <a href={`tel:${bank.contactPhone}`} className="flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700">
+                        <Phone className="h-3.5 w-3.5" /> Call
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="mt-1 text-sm text-gray-500">No registered blood bank nearby lists this group. Donors are being contacted.</p>
+          )}
+        </div>
+      )}
+
+      {isActive && request.acceptedUnits >= request.requiredUnits && (
+        <div className="mb-6 rounded-lg bg-blue-50 p-4 text-sm text-blue-800">
+          <span className="font-medium">Enough donors have accepted, so the search is paused.</span>{' '}
+          It restarts if you mark a donor as a no-show or unable to donate.
+        </div>
+      )}
+
       {/* ── LIVE DONOR TRACKING MAP ─────────────────────────────────────────── */}
-      {accepted.length > 0 && (
+      {isActive && onTheWay.length > 0 && (
         <div className="mb-6 rounded-xl bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-semibold text-gray-900">
@@ -427,11 +477,20 @@ export default function EmergencyRequestDetail() {
                 )}
                 {r.status === 'ACCEPTED' && (
                   <button
-                    onClick={() => { if (confirm('Mark this donor as No-Show? This will free up the accepted unit.')) updateDonorStatus(r.id, 'NO_SHOW'); }}
+                    onClick={() => { if (confirm('Mark this donor as No-Show? The search for donors will restart.')) updateDonorStatus(r.id, 'NO_SHOW'); }}
                     disabled={updatingResponse === r.id}
                     className="rounded-lg border border-red-300 px-3 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
                   >
                     {updatingResponse === r.id ? '...' : 'No-Show'}
+                  </button>
+                )}
+                {r.status === 'ARRIVED' && (
+                  <button
+                    onClick={() => { if (confirm('This donor could not donate (for example, failed the medical check)? The search for donors will restart.')) updateDonorStatus(r.id, 'DEFERRED'); }}
+                    disabled={updatingResponse === r.id}
+                    className="rounded-lg border border-orange-300 px-3 py-1 text-xs text-orange-700 hover:bg-orange-50 disabled:opacity-50"
+                  >
+                    {updatingResponse === r.id ? '...' : 'Could Not Donate'}
                   </button>
                 )}
                 {r.status === 'ARRIVED' && (
@@ -465,7 +524,7 @@ export default function EmergencyRequestDetail() {
         <div className="mt-4 rounded-lg bg-green-50 p-4 text-center text-green-800">
           <CheckCircle2 className="mx-auto h-6 w-6 text-green-600" />
           <p className="mt-1 font-medium">Emergency request fulfilled</p>
-          <p className="text-sm">All required units have been accepted. Further notifications have been stopped.</p>
+          <p className="text-sm">All required units have been donated. Further notifications have been stopped.</p>
         </div>
       )}
       {request.status === 'CANCELLED' && (

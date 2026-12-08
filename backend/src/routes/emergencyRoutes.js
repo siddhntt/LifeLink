@@ -213,4 +213,22 @@ router.get('/:id/donor-location', authorize('HOSPITAL', 'ADMIN'), asyncHandler(a
   sendSuccess(res, { locations });
 }));
 
+/**
+ * @swagger
+ * /emergency-requests/{id}/nearby-stock:
+ *   get:
+ *     summary: Blood banks near the hospital holding unexpired whole blood of the required group
+ *     tags: [Emergency Requests]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Blood banks sorted by distance
+ */
+router.get('/:id/nearby-stock', authorize('HOSPITAL'), asyncHandler(hospitalController.getNearbyStock));
+
 module.exports = router;

@@ -4,8 +4,11 @@ const { AppError } = require('../utils/helpers');
 const {
   startEmergencySearch,
   handleDonorResponse,
+  updateResponseStatus,
+  cancelEmergency,
   checkDuplicateRequest,
 } = require('../services/emergencyService');
+const { searchAvailability } = require('../services/inventoryService');
 const config = require('../config');
 
 async function registerHospital(req, res) {
@@ -41,6 +44,9 @@ async function updateProfile(req, res) {
   });
   sendSuccess(res, updated, 'Profile updated');
 }
+
+// A donor's phone number is shared with the hospital only once they have accepted
+const CONTACT_VISIBLE_STATUSES = ['ACCEPTED', 'ARRIVED', 'DEFERRED', 'DONATION_COMPLETED', 'NO_SHOW'];
 
 async function createEmergencyRequest(req, res) {
   const hospital = req.user.hospital;
@@ -88,7 +94,7 @@ async function getEmergencyRequests(req, res) {
       donorResponses: {
         include: {
           donorProfile: {
-            include: { user: { select: { fullName: true } } },
+            select: { id: true, user: { select: { fullName: true } } },
           },
         },
       },
@@ -117,7 +123,7 @@ async function getEmergencyRequest(req, res) {
     : {
       include: {
         donorProfile: {
-          include: { user: { select: { fullName: true, phone: true } } },
+          select: { id: true, user: { select: { fullName: true, phone: true } } },
         },
       },
       orderBy: { priorityScore: 'desc' },
@@ -140,24 +146,48 @@ async function getEmergencyRequest(req, res) {
     return;
   }
 
+  for (const response of request.donorResponses) {
+    if (!CONTACT_VISIBLE_STATUSES.includes(response.status)) delete response.donorProfile.user.phone;
+  }
+
   sendSuccess(res, request);
 }
 
-async function cancelEmergencyRequest(req, res) {
+async function findOwnEmergency(req) {
   const hospital = req.user.hospital;
+  if (!hospital) throw new AppError('Hospital profile not found', 404, 'NOT_FOUND');
+
   const request = await prisma.emergencyRequest.findFirst({
     where: { id: req.params.id, hospitalId: hospital.id },
   });
-
   if (!request) throw new AppError('Emergency request not found', 404, 'NOT_FOUND');
-  if (['FULFILLED', 'CANCELLED'].includes(request.status)) {
-    throw new AppError('Request cannot be cancelled', 400, 'INVALID_STATUS');
-  }
+  return request;
+}
 
-  const updated = await prisma.emergencyRequest.update({
-    where: { id: request.id },
-    data: { status: 'CANCELLED', cancelledAt: new Date() },
-  });
+// Tested blood already in a blood bank is faster than any donor, so show it first.
+// Only same-group whole blood is listed: other groups and components need a clinical decision.
+async function getNearbyStock(req, res) {
+  const request = await findOwnEmergency(req);
+  const { latitude, longitude } = req.user.hospital;
+  const banks = await searchAvailability(
+    request.bloodGroup,
+    latitude,
+    longitude,
+    request.maxRadiusKm,
+    'WHOLE_BLOOD'
+  );
+
+  sendSuccess(
+    res,
+    banks.map(({ id, name, city, contactPhone, distanceKm, availableUnits, lastUpdated }) => ({
+      id, name, city, contactPhone, distanceKm, availableUnits, lastUpdated,
+    }))
+  );
+}
+
+async function cancelEmergencyRequest(req, res) {
+  const request = await findOwnEmergency(req);
+  const updated = await cancelEmergency(request);
 
   await prisma.auditLog.create({
     data: {
@@ -166,12 +196,6 @@ async function cancelEmergencyRequest(req, res) {
       entityType: 'EmergencyRequest',
       entityId: request.id,
     },
-  });
-
-  const { emitEmergencyEvent } = require('../services/emergencyService');
-  emitEmergencyEvent(request.id, 'emergency:cancelled', {
-    requestId: request.id,
-    status: 'CANCELLED',
   });
 
   sendSuccess(res, updated, 'Emergency request cancelled');
@@ -220,90 +244,8 @@ async function respondToEmergency(req, res) {
 }
 
 async function updateDonorResponseStatus(req, res) {
-  const hospital = req.user.hospital;
-  if (!hospital) throw new AppError('Hospital profile not found', 404, 'NOT_FOUND');
-
-  const emergency = await prisma.emergencyRequest.findFirst({
-    where: { id: req.params.id, hospitalId: hospital.id },
-  });
-  if (!emergency) throw new AppError('Emergency request not found', 404, 'NOT_FOUND');
-
-  const response = await prisma.emergencyDonorResponse.findFirst({
-    where: { id: req.params.responseId, emergencyRequestId: emergency.id },
-  });
-  if (!response) throw new AppError('Donor response not found', 404, 'NOT_FOUND');
-  if (response.status !== 'ACCEPTED' && req.body.status === 'ARRIVED') {
-    throw new AppError('Donor must have accepted before marking arrived', 400, 'INVALID_STATUS');
-  }
-  if (response.status !== 'ACCEPTED' && req.body.status === 'NO_SHOW') {
-    throw new AppError('Donor must have accepted before marking no-show', 400, 'INVALID_STATUS');
-  }
-
-  const now = new Date();
-  const data = { status: req.body.status };
-  if (req.body.status === 'ARRIVED') data.arrivedAt = now;
-  if (req.body.status === 'DONATION_COMPLETED') data.completedAt = now;
-
-  const updated = await prisma.emergencyDonorResponse.update({
-    where: { id: response.id },
-    data,
-    include: {
-      donorProfile: { include: { user: { select: { fullName: true, phone: true } } } },
-    },
-  });
-
-  // When NO_SHOW, decrement acceptedUnits so the system knows this unit is unfulfilled
-  if (req.body.status === 'NO_SHOW') {
-    const newAccepted = Math.max(0, emergency.acceptedUnits - 1);
-    const newStatus =
-      newAccepted >= emergency.requiredUnits
-        ? 'FULFILLED'
-        : newAccepted > 0
-          ? 'PARTIALLY_FULFILLED'
-          : 'SEARCHING';
-
-    await prisma.emergencyRequest.update({
-      where: { id: emergency.id },
-      data: {
-        acceptedUnits: newAccepted,
-        status: newStatus,
-        // Clear fulfilledAt if we're no longer fulfilled
-        ...(newStatus !== 'FULFILLED' && { fulfilledAt: null }),
-      },
-    });
-
-    // Emit status change so frontends update in real time
-    const { emitEmergencyEvent } = require('../services/emergencyService');
-    emitEmergencyEvent(emergency.id, 'emergency:status-changed', {
-      requestId: emergency.id,
-      status: newStatus,
-      acceptedUnits: newAccepted,
-      reason: 'NO_SHOW',
-    });
-  }
-
-  // When DONATION_COMPLETED, update donor profile stats
-  if (req.body.status === 'DONATION_COMPLETED') {
-    await prisma.donorProfile.update({
-      where: { id: response.donorProfileId },
-      data: {
-        totalDonations: { increment: 1 },
-        lastDonationDate: now,
-        eligibilityStatus: 'TEMPORARILY_UNAVAILABLE',
-        eligibilityReason: 'Cooldown period — recently donated',
-        eligibilityCheckedAt: now,
-      },
-    });
-  }
-
-  const { emitEmergencyEvent } = require('../services/emergencyService');
-  emitEmergencyEvent(emergency.id, 'emergency:donor-response', {
-    requestId: emergency.id,
-    donorProfileId: response.donorProfileId,
-    response: req.body.status,
-    donorName: updated.donorProfile.user.fullName,
-  });
-
+  const emergency = await findOwnEmergency(req);
+  const updated = await updateResponseStatus(emergency, req.params.responseId, req.body.status);
   sendSuccess(res, updated, `Donor status updated to ${req.body.status}`);
 }
 
@@ -314,6 +256,7 @@ module.exports = {
   createEmergencyRequest,
   getEmergencyRequests,
   getEmergencyRequest,
+  getNearbyStock,
   cancelEmergencyRequest,
   getDashboard,
   respondToEmergency,

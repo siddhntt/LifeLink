@@ -117,6 +117,7 @@ async function updateUser(req, res) {
       ...(accountStatus && { accountStatus }),
       ...(verificationStatus && { verificationStatus }),
     },
+    omit: { passwordHash: true },
   });
 
   if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {

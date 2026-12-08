@@ -114,7 +114,7 @@ function GlobalSocketListener() {
       if (user.role === 'HOSPITAL') {
         addToast({
           title: 'Emergency Request Fulfilled!',
-          body: `All ${data.acceptedUnits} required units have been accepted.`,
+          body: `All ${data.requiredUnits} required units have been donated.`,
           type: 'success',
           link: `/hospital/requests/${data.requestId}`,
           duration: 10000,

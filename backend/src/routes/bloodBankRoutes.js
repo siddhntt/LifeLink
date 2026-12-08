@@ -2,7 +2,7 @@ const express = require('express');
 const bloodBankController = require('../controllers/bloodBankController');
 const { authenticate, authorize, optionalAuth } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { bloodBankSchema, inventorySchema, inventoryUpdateSchema, donationRecordSchema, slotSchema, bloodSearchSchema } = require('../validators/schemas');
+const { bloodBankSchema, bloodBankUpdateSchema, inventorySchema, inventoryUpdateSchema, donationRecordSchema, slotSchema, bloodSearchSchema } = require('../validators/schemas');
 const { asyncHandler } = require('../utils/helpers');
 
 const router = express.Router();
@@ -105,7 +105,7 @@ router.get('/me/profile', authenticate, authorize('BLOOD_BANK'), asyncHandler(bl
  *       200:
  *         description: Profile updated
  */
-router.patch('/me/profile', authenticate, authorize('BLOOD_BANK'), asyncHandler(bloodBankController.updateProfile));
+router.patch('/me/profile', authenticate, authorize('BLOOD_BANK'), validate(bloodBankUpdateSchema), asyncHandler(bloodBankController.updateProfile));
 
 /**
  * @swagger

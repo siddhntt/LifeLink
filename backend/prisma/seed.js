@@ -3,6 +3,7 @@ const { PrismaClient } = require('@prisma/client');
 const { PrismaPg } = require('@prisma/adapter-pg');
 const pg = require('pg');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
@@ -54,10 +55,17 @@ async function cleanup() {
 }
 
 async function main() {
+  // This script deletes every row before seeding, so never run it on production by accident.
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
+    throw new Error('Refusing to wipe and seed a production database. Set ALLOW_PRODUCTION_SEED=true to override.');
+  }
+
   await cleanup();
   console.log('🌱 Seeding LifeLink — Chhattisgarh region...\n');
 
-  const pw = (p) => bcrypt.hash(p, 12);
+  // All demo accounts share one password: SEED_PASSWORD, or a random one printed at the end.
+  const demoPassword = process.env.SEED_PASSWORD || crypto.randomBytes(9).toString('base64url');
+  const passwordHash = await bcrypt.hash(demoPassword, 12);
 
   // ─── System Config ───────────────────────────────────────────────────────────
   console.log('  ✦ System config...');
@@ -66,7 +74,8 @@ async function main() {
       { key: 'minAge', value: 18, description: 'Minimum donor age' },
       { key: 'maxAge', value: 65, description: 'Maximum donor age' },
       { key: 'minWeight', value: 45, description: 'Min weight (kg)' },
-      { key: 'minDonationIntervalDays', value: 90, description: 'Days between donations' },
+      { key: 'minDonationIntervalDays', value: 90, description: 'Days between donations (men)' },
+      { key: 'minDonationIntervalDaysFemale', value: 120, description: 'Days between donations (women, and donors who have not stated male)' },
     ],
   });
 
@@ -95,7 +104,7 @@ async function main() {
       firebaseUid: 'demo-admin-uid',
       phone: '+919000000001',
       email: 'admin@lifelink.in',
-      passwordHash: await pw('admin123'),
+      passwordHash,
       fullName: 'LifeLink Admin',
       role: 'ADMIN',
       accountStatus: 'ACTIVE',
@@ -150,7 +159,7 @@ async function main() {
         firebaseUid: `demo-donor-uid-${i}`,
         phone: phoneNum,
         email: emailAddr,
-        passwordHash: await pw('donor123'),
+        passwordHash,
         fullName: d.name,
         role: 'DONOR',
         accountStatus: i === 20 ? 'SUSPENDED' : 'ACTIVE', // Prakash is suspended
@@ -209,7 +218,7 @@ async function main() {
         firebaseUid: `demo-hospital-uid-${i}`,
         phone: phoneNum,
         email: `admin@${slug}.in`,
-        passwordHash: await pw('hospital123'),
+        passwordHash,
         fullName: h.name,
         role: 'HOSPITAL',
         accountStatus: 'ACTIVE',
@@ -257,7 +266,7 @@ async function main() {
         firebaseUid: `demo-bb-uid-${i}`,
         phone: phoneNum,
         email: `admin@${slug}.in`,
-        passwordHash: await pw('bloodbank123'),
+        passwordHash,
         fullName: b.name,
         role: 'BLOOD_BANK',
         accountStatus: 'ACTIVE',
@@ -319,7 +328,7 @@ async function main() {
         firebaseUid: `demo-ngo-uid-${i}`,
         phone: phoneNum,
         email: `admin@${n.name.toLowerCase().replace(/\s+/g, '')}.org`,
-        passwordHash: await pw('ngo123'),
+        passwordHash,
         fullName: n.name,
         role: 'CAMP_ORGANIZER',
         accountStatus: 'ACTIVE',
@@ -468,10 +477,12 @@ async function main() {
       hospitalId: hospitals[0].hospital.id,
       bloodGroup: 'O_POS',
       requiredUnits: 2,
+      acceptedUnits: 1,
       urgency: 'EMERGENCY',
       requiredBy: daysFromNow(1),
       patientRef: 'EMR-001',
       currentRadiusKm: 10,
+      radiusStage: 1,
       status: 'SEARCHING',
       searchStartedAt: new Date(),
       expiresAt: daysFromNow(1),
@@ -488,7 +499,7 @@ async function main() {
   await prisma.emergencyDonorResponse.create({
     data: {
       emergencyRequestId: emg1.id,
-      donorProfileId: donors[0].donorProfile.id,
+      donorProfileId: donors[7].donorProfile.id,
       status: 'ACCEPTED',
       responseTimeMs: 42000,
       notifiedAt: new Date(),
@@ -620,19 +631,21 @@ async function main() {
   // ─── Done ────────────────────────────────────────────────────────────────────
   console.log('\n✅ Seed completed!\n');
   console.log('╔═══════════════════════════════════════════════════════════════╗');
-  console.log('║  DEMO ACCOUNTS (email / password)                            ║');
+  console.log('║  DEMO ACCOUNTS (password for all is printed below)            ║');
   console.log('╠═══════════════════════════════════════════════════════════════╣');
-  console.log('║  Admin        admin@lifelink.in                  / admin123    ║');
-  console.log('║  Hospital     admin@sadbhavnahospital.in         / hospital123 ║');
-  console.log('║  Hospital     admin@balcomedicalcentre.in        / hospital123 ║');
-  console.log('║  Hospital     admin@aiimsraipur.in               / hospital123 ║');
-  console.log('║  Blood Bank   admin@statebloodbankraipur.in      / bloodbank123║');
-  console.log('║  NGO          admin@cgbloodseva.org              / ngo123      ║');
-  console.log('║  Donor        aarav@lifelink.in                  / donor123    ║');
+  console.log('║  Admin        admin@lifelink.in                               ║');
+  console.log('║  Hospital     admin@sadbhavnahospital.in                      ║');
+  console.log('║  Hospital     admin@balcomedicalcentre.in                     ║');
+  console.log('║  Hospital     admin@aiimsraipur.in                            ║');
+  console.log('║  Blood Bank   admin@statebloodbankraipur.in                   ║');
+  console.log('║  NGO          admin@cgbloodseva.org                           ║');
+  console.log('║  Donor        aarav@lifelink.in                               ║');
   console.log('╠═══════════════════════════════════════════════════════════════╣');
   console.log('║  20 donors · 6 hospitals · 2 blood banks · 2 NGOs · 2 camps ║');
   console.log('║  2 emergencies · 16 inventory items · 6 slots · 4 donations ║');
   console.log('╚═══════════════════════════════════════════════════════════════╝');
+  console.log('');
+  console.log(`Password for every demo account: ${demoPassword}`);
 }
 
 main()

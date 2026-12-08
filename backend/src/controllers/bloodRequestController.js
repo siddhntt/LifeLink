@@ -38,8 +38,9 @@ async function getBloodRequests(req, res) {
 
 async function getBloodRequest(req, res) {
   const hospital = req.user.hospital;
+  if (!hospital) throw new AppError('Hospital profile not found', 404, 'NOT_FOUND');
   const request = await prisma.bloodRequest.findFirst({
-    where: { id: req.params.id, hospitalId: hospital?.id },
+    where: { id: req.params.id, hospitalId: hospital.id },
   });
 
   if (!request) throw new AppError('Blood request not found', 404, 'NOT_FOUND');
