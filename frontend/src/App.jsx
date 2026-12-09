@@ -1,6 +1,6 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { useEffect, useCallback } from 'react';
-import ProtectedRoute from './components/ProtectedRoute';
+import { Routes, Route, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import ProtectedRoute, { GuestRoute } from './components/ProtectedRoute';
 import { useFCM } from './hooks/useFCM';
 import { useLocationSync } from './hooks/useLocationSync';
 import { useSocket } from './context/SocketContext';
@@ -41,11 +41,32 @@ import NGORegister from './pages/camps/NGORegister';
 
 import BloodSearchPage from './pages/BloodSearchPage';
 import NearbyMapPage from './pages/NearbyMapPage';
+import EmergencyPage from './pages/EmergencyPage';
+import DonatePage from './pages/DonatePage';
+import NotFoundPage from './pages/NotFoundPage';
+import AboutPage from './pages/info/AboutPage';
+import FaqPage from './pages/info/FaqPage';
+import PrivacyPage from './pages/info/PrivacyPage';
+import TermsPage from './pages/info/TermsPage';
+import AccessibilityPage from './pages/info/AccessibilityPage';
+import BloodBankInfoPage from './pages/organisations/BloodBankInfoPage';
+import NgoInfoPage from './pages/organisations/NgoInfoPage';
 
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminVerification from './pages/admin/AdminVerification';
 import AdminFlaggedEmergencies from './pages/admin/AdminFlaggedEmergencies';
+
+// A single-page app does not reset the scroll position by itself.
+function ScrollManager() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    const target = hash ? document.getElementById(hash.slice(1)) : null;
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }, [pathname, hash]);
+  return null;
+}
 
 function GlobalSocketListener() {
   useFCM();
@@ -143,10 +164,24 @@ export default function App() {
   return (
     <>
       <GlobalSocketListener />
+      <ScrollManager />
       <Routes>
+        {/* Public: no sign-in needed */}
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/emergency" element={<EmergencyPage />} />
+        <Route path="/blood-search" element={<BloodSearchPage />} />
+        <Route path="/nearby" element={<NearbyMapPage />} />
+        <Route path="/camps" element={<CampsList />} />
+        <Route path="/donate" element={<DonatePage />} />
+        <Route path="/blood-banks" element={<BloodBankInfoPage />} />
+        <Route path="/ngos" element={<NgoInfoPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/faqs" element={<FaqPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/accessibility" element={<AccessibilityPage />} />
+        <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
+        <Route path="/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
 
         {/* Donor Routes */}
         <Route path="/donor/dashboard" element={<ProtectedRoute roles={['DONOR']}><DonorDashboard /></ProtectedRoute>} />
@@ -175,14 +210,9 @@ export default function App() {
         <Route path="/blood-bank/donations" element={<ProtectedRoute roles={['BLOOD_BANK']}><BloodBankDonations /></ProtectedRoute>} />
 
         {/* Camp Routes */}
-        <Route path="/camps" element={<CampsList />} />
         <Route path="/camps/:id" element={<CampDetail />} />
         <Route path="/camps/manage" element={<ProtectedRoute roles={['BLOOD_BANK', 'CAMP_ORGANIZER']}><CampManage /></ProtectedRoute>} />
         <Route path="/camps/ngo-register" element={<ProtectedRoute roles={['CAMP_ORGANIZER']}><NGORegister /></ProtectedRoute>} />
-
-        {/* Shared Routes */}
-        <Route path="/blood-search" element={<ProtectedRoute roles={['HOSPITAL', 'DONOR', 'BLOOD_BANK', 'ADMIN']}><BloodSearchPage /></ProtectedRoute>} />
-        <Route path="/nearby" element={<NearbyMapPage />} />
 
         {/* Admin Routes */}
         <Route path="/admin/dashboard" element={<ProtectedRoute roles={['ADMIN']}><AdminDashboard /></ProtectedRoute>} />
@@ -190,7 +220,7 @@ export default function App() {
         <Route path="/admin/verification" element={<ProtectedRoute roles={['ADMIN']}><AdminVerification /></ProtectedRoute>} />
         <Route path="/admin/flagged" element={<ProtectedRoute roles={['ADMIN']}><AdminFlaggedEmergencies /></ProtectedRoute>} />
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </>
   );

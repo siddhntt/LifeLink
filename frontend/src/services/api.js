@@ -18,12 +18,15 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // A rejected session signs the person out. Private pages then send them to the login page
+    // (see ProtectedRoute) while public pages keep working. The calls that run on every page
+    // load (who am I, log out) handle their own failure.
+    const url = error.config?.url || '';
+    const quiet = url.includes('/auth/me') || url.includes('/auth/logout') || url.includes('/auth/login');
+    if (error.response?.status === 401 && !quiet) {
       localStorage.removeItem('lifelink_token');
       localStorage.removeItem('lifelink_user');
-      if (!window.location.pathname.includes('/login')) {
-        window.location.href = '/login';
-      }
+      window.dispatchEvent(new Event('lifelink:session-expired'));
     }
     return Promise.reject(error);
   }

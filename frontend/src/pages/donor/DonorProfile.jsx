@@ -1,36 +1,36 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import PageShell from '../../layouts/PageShell';
 import { donorAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
-import LoadingSpinner from '../../components/LoadingSpinner';
-import { BLOOD_GROUP_LABELS } from '../../utils/constants';
 import { useAuth } from '../../context/AuthContext';
-import { MapPin, CheckCircle, AlertTriangle, Loader } from 'lucide-react';
+import { Alert, ChipChoice, Field, GroupChips } from '../../components/ui';
+import GeoStatus from '../../components/GeoStatus';
+import { GEO } from '../../utils/geo';
+import LoadingSpinner from '../../components/LoadingSpinner';
 
-const GEO_STATUS = {
-  IDLE: 'idle',
-  REQUESTING: 'requesting',
-  CAPTURED: 'captured',
-  DENIED: 'denied',
-  UNAVAILABLE: 'unavailable',
-};
+const GENDERS = [
+  { value: 'MALE', label: 'Male' },
+  { value: 'FEMALE', label: 'Female' },
+  { value: 'OTHER', label: 'Other' },
+  { value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say' },
+];
 
 export default function DonorProfile() {
   const [form, setForm] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [geoStatus, setGeoStatus] = useState(GEO_STATUS.IDLE);
+  const [geoStatus, setGeoStatus] = useState(GEO.IDLE);
   const navigate = useNavigate();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const geoRequested = useRef(false);
 
-  // Load existing profile
+  // Load the existing profile
   useEffect(() => {
     donorAPI.getProfile().then(({ data }) => {
       const p = data.data;
-      const profileData = {
-        fullName: p.user?.fullName || '',
+      setForm({
+        fullName: p.user?.fullName || user?.fullName || '',
         dateOfBirth: p.dateOfBirth ? p.dateOfBirth.split('T')[0] : '',
         gender: p.gender || '',
         bloodGroup: p.bloodGroup || '',
@@ -41,55 +41,37 @@ export default function DonorProfile() {
         lastDonationDate: p.lastDonationDate ? p.lastDonationDate.split('T')[0] : '',
         latitude: p.latitude || null,
         longitude: p.longitude || null,
-      };
-      setForm(profileData);
-      // If we already have location saved, mark as captured
-      if (p.latitude && p.longitude) setGeoStatus(GEO_STATUS.CAPTURED);
+      });
+      if (p.latitude && p.longitude) setGeoStatus(GEO.CAPTURED);
+    }).catch(() => {
+      // A brand-new account may have no profile row yet: start with an empty form.
     }).finally(() => setLoading(false));
   }, []);
 
-  // Auto-request location as soon as the page loads (after profile fetch)
-  useEffect(() => {
-    if (loading || geoRequested.current) return;
-    if (!navigator.geolocation) { setGeoStatus(GEO_STATUS.UNAVAILABLE); return; }
-
-    geoRequested.current = true;
-    setGeoStatus(GEO_STATUS.REQUESTING);
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((prev) => ({
-          ...prev,
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-        }));
-        setGeoStatus(GEO_STATUS.CAPTURED);
-      },
-      (err) => {
-        if (err.code === 1) setGeoStatus(GEO_STATUS.DENIED);   // permission denied
-        else setGeoStatus(GEO_STATUS.UNAVAILABLE);
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
-  }, [loading]); // runs once after loading=false
-
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-
-  const retryLocation = () => {
-    if (!navigator.geolocation) return;
-    setGeoStatus(GEO_STATUS.REQUESTING);
+  const askForLocation = () => {
+    if (!navigator.geolocation) {
+      setGeoStatus(GEO.UNAVAILABLE);
+      return;
+    }
+    setGeoStatus(GEO.REQUESTING);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setForm((prev) => ({ ...prev, latitude: pos.coords.latitude, longitude: pos.coords.longitude }));
-        setGeoStatus(GEO_STATUS.CAPTURED);
+        setGeoStatus(GEO.CAPTURED);
       },
-      (err) => {
-        if (err.code === 1) setGeoStatus(GEO_STATUS.DENIED);
-        else setGeoStatus(GEO_STATUS.UNAVAILABLE);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
+      (err) => setGeoStatus(err.code === 1 ? GEO.DENIED : GEO.UNAVAILABLE),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
   };
+
+  // Ask for a location as soon as the profile has loaded
+  useEffect(() => {
+    if (loading || geoRequested.current) return;
+    geoRequested.current = true;
+    askForLocation();
+  }, [loading]);
+
+  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -98,116 +80,92 @@ export default function DonorProfile() {
     try {
       // Strip empty strings — Zod rejects empty string for numeric/date fields
       const payload = Object.fromEntries(
-        Object.entries(form).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+        Object.entries(form).filter(([, v]) => v !== '' && v !== null && v !== undefined),
       );
       if (payload.weight) payload.weight = parseFloat(payload.weight);
       await donorAPI.updateProfile(payload);
       await refreshUser();
       navigate('/donor/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Update failed');
+      setError(err.response?.data?.message || 'Update failed. Please check your details.');
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
-
-  const GeoIndicator = () => {
-    if (geoStatus === GEO_STATUS.REQUESTING) return (
-      <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">
-        <Loader className="h-4 w-4 animate-spin" />
-        Requesting your location...
-      </div>
-    );
-    if (geoStatus === GEO_STATUS.CAPTURED) return (
-      <div className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-        <CheckCircle className="h-4 w-4" />
-        Location captured ({form.latitude?.toFixed(4)}, {form.longitude?.toFixed(4)})
-      </div>
-    );
-    if (geoStatus === GEO_STATUS.DENIED) return (
-      <div className="space-y-1">
-        <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm text-orange-700">
-          <AlertTriangle className="h-4 w-4" />
-          Location permission denied — emergency matching may be less accurate.
-        </div>
-        <button type="button" onClick={retryLocation}
-          className="text-xs text-blue-600 underline hover:text-blue-800">
-          Try again
-        </button>
-      </div>
-    );
-    if (geoStatus === GEO_STATUS.UNAVAILABLE) return (
-      <div className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
-        <MapPin className="h-4 w-4" />
-        Location unavailable on this device.
-      </div>
-    );
-    return null;
-  };
+  if (loading) {
+    return <PageShell title="Your donor profile" crumbs={[{ label: 'Donor', to: '/donor/dashboard' }]}><LoadingSpinner /></PageShell>;
+  }
 
   return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Complete Your Donor Profile</h1>
-      <form onSubmit={handleSubmit} className="max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-sm">
-        {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+    <PageShell
+      title="Your donor profile"
+      subtitle="Complete your profile so we can match you to emergencies. Eligibility is worked out for you."
+      crumbs={[{ label: 'Donor', to: '/donor/dashboard' }]}
+    >
+      <div className="split">
+        <form className="card form" onSubmit={handleSubmit}>
+          {error && <Alert tone="danger">{error}</Alert>}
 
-        <p className="text-sm text-gray-500">
-          Complete your profile to enable emergency matching. Eligibility is assessed automatically.
-        </p>
+          <Field label="Full name">
+            <input className="input" name="fullName" value={form.fullName || ''} onChange={handleChange} autoComplete="name" />
+          </Field>
 
-        {[
-          { name: 'fullName', label: 'Full Name', type: 'text' },
-          { name: 'dateOfBirth', label: 'Date of Birth', type: 'date' },
-          { name: 'weight', label: 'Weight (kg)', type: 'number' },
-          { name: 'address', label: 'Address', type: 'text' },
-          { name: 'city', label: 'City', type: 'text' },
-          { name: 'state', label: 'State', type: 'text' },
-          { name: 'lastDonationDate', label: 'Last Donation Date (if any)', type: 'date' },
-        ].map(({ name, label, type }) => (
-          <div key={name}>
-            <label className="block text-sm font-medium text-gray-700">{label}</label>
-            <input type={type} name={name} value={form[name] || ''} onChange={handleChange}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-300" />
+          <div>
+            <span className="field-label">Blood group</span>
+            <GroupChips value={form.bloodGroup} onChange={(g) => setForm({ ...form, bloodGroup: g })} />
           </div>
-        ))}
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Gender</label>
-          <select name="gender" value={form.gender || ''} onChange={handleChange}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
-            <option value="">Select</option>
-            {['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'].map((g) => (
-              <option key={g} value={g}>{g.replace(/_/g, ' ')}</option>
-            ))}
-          </select>
-        </div>
+          <div className="form-row">
+            <Field label="Date of birth"><input className="input" type="date" name="dateOfBirth" value={form.dateOfBirth || ''} onChange={handleChange} /></Field>
+            <Field label="Weight (kg)"><input className="input" type="number" name="weight" min="30" max="300" step="0.1" value={form.weight || ''} onChange={handleChange} /></Field>
+          </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Blood Group</label>
-          <select name="bloodGroup" value={form.bloodGroup || ''} onChange={handleChange}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
-            <option value="">Select</option>
-            {Object.entries(BLOOD_GROUP_LABELS).map(([k, v]) => (
-              <option key={k} value={k}>{v}</option>
-            ))}
-          </select>
-        </div>
+          <div>
+            <span className="field-label">Gender</span>
+            <ChipChoice label="Gender" options={GENDERS} value={form.gender} onChange={(g) => setForm({ ...form, gender: g })} />
+            <p className="hint mt-1.5">Used for the gap between donations: 90 days for men, 120 days for others.</p>
+          </div>
 
-        {/* Location — auto-captured, show status */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Your Location <span className="text-xs text-gray-400">(used for nearby emergency matching)</span>
-          </label>
-          <GeoIndicator />
-        </div>
+          <Field label="Last donation date (if any)">
+            <input className="input" type="date" name="lastDonationDate" value={form.lastDonationDate || ''} onChange={handleChange} max={new Date().toISOString().slice(0, 10)} />
+          </Field>
 
-        <button type="submit" disabled={saving}
-          className="w-full rounded-lg bg-red-600 py-2.5 font-semibold text-white hover:bg-red-700 disabled:opacity-50 transition-colors">
-          {saving ? 'Saving...' : 'Save Profile'}
-        </button>
-      </form>
-    </DashboardLayout>
+          <Field label="Address"><input className="input" name="address" value={form.address || ''} onChange={handleChange} autoComplete="street-address" /></Field>
+          <div className="form-row">
+            <Field label="City"><input className="input" name="city" value={form.city || ''} onChange={handleChange} autoComplete="address-level2" /></Field>
+            <Field label="State"><input className="input" name="state" value={form.state || ''} onChange={handleChange} autoComplete="address-level1" /></Field>
+          </div>
+
+          <div>
+            <span className="field-label">Your location <span className="font-normal text-faint">(used to find emergencies near you)</span></span>
+            <GeoStatus
+              status={geoStatus}
+              latitude={form.latitude}
+              longitude={form.longitude}
+              onRetry={askForLocation}
+              deniedText="Location permission was denied, so emergency matching may be less accurate."
+              unavailableText="Location is not available on this device."
+            />
+          </div>
+
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
+          </div>
+        </form>
+
+        <aside className="stack">
+          <div className="card">
+            <h2 className="card-title">Why we ask</h2>
+            <ul className="checklist">
+              <li>Blood group, so you are only alerted when it can help.</li>
+              <li>Date of birth, weight and last donation, to check you are eligible.</li>
+              <li>Your location, to find emergencies close to you.</li>
+            </ul>
+            <p className="mt-4 text-sm text-dim">A hospital sees your phone number only after you accept its request.</p>
+          </div>
+        </aside>
+      </div>
+    </PageShell>
   );
 }

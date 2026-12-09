@@ -1,11 +1,23 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import PageShell from '../../layouts/PageShell';
 import { bloodBankAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
-import { CheckCircle, AlertTriangle, Loader, MapPin } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { Alert, Field } from '../../components/ui';
+import OrgRegisterAside from '../../components/OrgRegisterAside';
+import { BLOOD_BANK_PAGE } from '../../content/organisations';
+import GeoStatus from '../../components/GeoStatus';
+import { GEO } from '../../utils/geo';
 
-const GEO_STATUS = { IDLE: 'idle', REQUESTING: 'requesting', CAPTURED: 'captured', DENIED: 'denied', UNAVAILABLE: 'unavailable' };
+const FIELDS = [
+  { name: 'name', label: 'Blood bank name', required: true },
+  { name: 'registrationNumber', label: 'Registration number' },
+  { name: 'address', label: 'Address', required: true, autoComplete: 'street-address' },
+  { name: 'city', label: 'City', required: true },
+  { name: 'state', label: 'State', required: true },
+  { name: 'contactPhone', label: 'Contact phone', required: true, type: 'tel', autoComplete: 'tel' },
+  { name: 'contactEmail', label: 'Contact email', type: 'email' },
+];
 
 export default function BloodBankRegister() {
   const navigate = useNavigate();
@@ -16,124 +28,85 @@ export default function BloodBankRegister() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [geoStatus, setGeoStatus] = useState(GEO_STATUS.IDLE);
+  const [geoStatus, setGeoStatus] = useState(GEO.IDLE);
   const geoRequested = useRef(false);
 
-  useEffect(() => {
-    if (geoRequested.current || !navigator.geolocation) {
-      if (!navigator.geolocation) setGeoStatus(GEO_STATUS.UNAVAILABLE);
+  const askForLocation = () => {
+    if (!navigator.geolocation) {
+      setGeoStatus(GEO.UNAVAILABLE);
       return;
     }
-    geoRequested.current = true;
-    setGeoStatus(GEO_STATUS.REQUESTING);
+    setGeoStatus(GEO.REQUESTING);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setForm((f) => ({ ...f, latitude: pos.coords.latitude, longitude: pos.coords.longitude }));
-        setGeoStatus(GEO_STATUS.CAPTURED);
+        setGeoStatus(GEO.CAPTURED);
       },
-      (err) => setGeoStatus(err.code === 1 ? GEO_STATUS.DENIED : GEO_STATUS.UNAVAILABLE),
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }, []);
-
-  const retryLocation = () => {
-    setGeoStatus(GEO_STATUS.REQUESTING);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((f) => ({ ...f, latitude: pos.coords.latitude, longitude: pos.coords.longitude }));
-        setGeoStatus(GEO_STATUS.CAPTURED);
-      },
-      (err) => setGeoStatus(err.code === 1 ? GEO_STATUS.DENIED : GEO_STATUS.UNAVAILABLE),
-      { enableHighAccuracy: true, timeout: 10000 }
+      (err) => setGeoStatus(err.code === 1 ? GEO.DENIED : GEO.UNAVAILABLE),
+      { enableHighAccuracy: true, timeout: 10000 },
     );
   };
+
+  useEffect(() => {
+    if (geoRequested.current) return;
+    geoRequested.current = true;
+    askForLocation();
+  }, []);
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.latitude || !form.longitude) {
-      setError('Location is required. Please allow location access.');
+      setError('Your location is needed so people can find you. Please allow location access.');
       return;
     }
     setLoading(true);
     setError('');
     try {
       const payload = Object.fromEntries(
-        Object.entries(form).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+        Object.entries(form).filter(([, v]) => v !== '' && v !== null && v !== undefined),
       );
       await bloodBankAPI.register(payload);
       await refreshUser();
       navigate('/blood-bank/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed');
+      setError(err.response?.data?.message || 'Registration failed. Please check your details.');
     } finally {
       setLoading(false);
     }
   };
 
-  const GeoIndicator = () => {
-    if (geoStatus === GEO_STATUS.REQUESTING) return (
-      <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">
-        <Loader className="h-4 w-4 animate-spin" /> Requesting location...
-      </div>
-    );
-    if (geoStatus === GEO_STATUS.CAPTURED) return (
-      <div className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-        <CheckCircle className="h-4 w-4" />
-        Location captured ({form.latitude?.toFixed(4)}, {form.longitude?.toFixed(4)})
-      </div>
-    );
-    if (geoStatus === GEO_STATUS.DENIED) return (
-      <div className="space-y-1">
-        <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm text-orange-700">
-          <AlertTriangle className="h-4 w-4" /> Location permission denied — required for blood search.
-        </div>
-        <button type="button" onClick={retryLocation} className="text-xs text-blue-600 underline">Try again</button>
-      </div>
-    );
-    return (
-      <div className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
-        <MapPin className="h-4 w-4" /> Location unavailable.
-      </div>
-    );
-  };
-
   return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Register Blood Bank</h1>
-      <form onSubmit={handleSubmit} className="max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-sm">
-        {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-
-        {[
-          { name: 'name', label: 'Blood Bank Name', required: true },
-          { name: 'registrationNumber', label: 'Registration Number', required: false },
-          { name: 'address', label: 'Address', required: true },
-          { name: 'city', label: 'City', required: true },
-          { name: 'state', label: 'State', required: true },
-          { name: 'contactPhone', label: 'Contact Phone', required: true },
-          { name: 'contactEmail', label: 'Contact Email', required: false },
-        ].map(({ name, label, required }) => (
-          <div key={name}>
-            <label className="block text-sm font-medium">{label}{required && <span className="text-red-500"> *</span>}</label>
-            <input name={name} value={form[name]} onChange={handleChange} required={required}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-300" />
+    <PageShell
+      title="Register your blood bank"
+      subtitle="An administrator verifies your blood bank before its stock appears in public search."
+      crumbs={[{ label: 'Blood bank' }]}
+    >
+      <div className="split">
+        <form onSubmit={handleSubmit} className="card form">
+          {error && <Alert tone="danger">{error}</Alert>}
+          {FIELDS.map(({ name, label, required, type = 'text', autoComplete }) => (
+            <Field key={name} label={label} required={required}>
+              <input className="input" type={type} name={name} value={form[name]} onChange={handleChange} required={required} autoComplete={autoComplete} />
+            </Field>
+          ))}
+          <div>
+            <span className="field-label">Location <b className="req">*</b> <span className="font-normal text-faint">(used to rank you by distance in search)</span></span>
+            <GeoStatus
+              status={geoStatus}
+              latitude={form.latitude}
+              longitude={form.longitude}
+              onRetry={askForLocation}
+              deniedText="Location permission was denied. It is required so people can find you."
+            />
           </div>
-        ))}
-
-        <div>
-          <label className="block text-sm font-medium mb-1">
-            Location <span className="text-red-500">*</span>
-            <span className="text-xs text-gray-400 font-normal ml-1">(for blood search proximity)</span>
-          </label>
-          <GeoIndicator />
-        </div>
-
-        <button type="submit" disabled={loading || !form.latitude}
-          className="w-full rounded-lg bg-red-600 py-2.5 font-semibold text-white hover:bg-red-700 disabled:opacity-50 transition-colors">
-          {loading ? 'Registering...' : 'Register Blood Bank'}
-        </button>
-      </form>
-    </DashboardLayout>
+          <div className="form-actions">
+            <button type="submit" disabled={loading || !form.latitude} className="btn btn-primary">{loading ? 'Registering…' : 'Register blood bank'}</button>
+          </div>
+        </form>
+        <OrgRegisterAside content={BLOOD_BANK_PAGE} infoTo="/blood-banks" />
+      </div>
+    </PageShell>
   );
 }

@@ -64,6 +64,7 @@ export const locationAPI = {
 
 export const campAPI = {
   list: (params) => api.get('/camps', { params }),
+  mine: () => api.get('/camps/mine'),
   get: (id) => api.get(`/camps/${id}`),
   register: (id) => api.post(`/camps/${id}/register`),
   create: (data) => api.post('/camps/manage', data),

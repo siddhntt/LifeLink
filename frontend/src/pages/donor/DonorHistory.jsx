@@ -1,40 +1,37 @@
-import { useEffect, useState } from 'react';
+import PageShell from '../../layouts/PageShell';
+import { useApi } from '../../hooks/useApi';
 import { donorAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
 import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner, { EmptyState } from '../../components/LoadingSpinner';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
 import { BLOOD_GROUP_LABELS, formatDate } from '../../utils/constants';
 
 export default function DonorHistory() {
-  const [donations, setDonations] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    donorAPI.getHistory().then(({ data }) => setDonations(data.data)).finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  const { data: donations, error, loading, reload } = useApi(() => donorAPI.getHistory(), []);
 
   return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Donation History</h1>
-      {donations.length ? (
-        <div className="space-y-3">
+    <PageShell
+      title="Donation history"
+      subtitle="Every donation a blood bank has recorded for you."
+      crumbs={[{ label: 'Donor', to: '/donor/dashboard' }]}
+    >
+      {loading && <LoadingSpinner />}
+      {error && <LoadError error={error} onRetry={reload} setup={{ title: 'Finish your donor profile', text: 'Your history appears once your profile is set up.', to: '/donor/profile', label: 'Complete your profile' }} />}
+      {!loading && !error && (donations.length ? (
+        <ul className="flex flex-col gap-2.5">
           {donations.map((d) => (
-            <div key={d.id} className="rounded-xl bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-medium">{BLOOD_GROUP_LABELS[d.bloodGroup]}</span>
-                <StatusBadge status={d.status} />
+            <li key={d.id} className="row-card">
+              <span className="avatar" aria-hidden="true">{BLOOD_GROUP_LABELS[d.bloodGroup]}</span>
+              <div className="grow">
+                <strong>{d.bloodBank?.name || 'Blood bank'}</strong>
+                <small>{formatDate(d.donationDate)}{d.certificateRef ? ` · Ref ${d.certificateRef}` : ''}</small>
               </div>
-              <p className="mt-1 text-sm text-gray-600">{d.bloodBank?.name}</p>
-              <p className="text-sm text-gray-500">{formatDate(d.donationDate)}</p>
-              {d.certificateRef && <p className="mt-1 text-xs text-gray-400">Ref: {d.certificateRef}</p>}
-            </div>
+              <StatusBadge status={d.status} />
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        <EmptyState title="No donations recorded" description="Your donation history will appear here after you donate." />
-      )}
-    </DashboardLayout>
+        <EmptyState title="No donations recorded yet" description="Your history appears here after a blood bank records a donation for you." />
+      ))}
+    </PageShell>
   );
 }

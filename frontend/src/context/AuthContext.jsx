@@ -45,6 +45,13 @@ export function AuthProvider({ children }) {
     }
   }, [logout]);
 
+  // The API layer announces a rejected session so the app can sign the person out.
+  useEffect(() => {
+    const onExpired = () => setUser(null);
+    window.addEventListener('lifelink:session-expired', onExpired);
+    return () => window.removeEventListener('lifelink:session-expired', onExpired);
+  }, []);
+
   useEffect(() => {
     const token = localStorage.getItem('lifelink_token');
     if (token) {

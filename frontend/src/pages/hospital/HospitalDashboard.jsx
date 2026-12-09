@@ -1,76 +1,118 @@
-import { useEffect, useState, useCallback } from 'react';
-import { hospitalAPI } from '../../services/endpoints';
-import { useSocketReload } from '../../context/SocketContext';
-import DashboardLayout from '../../layouts/DashboardLayout';
-import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner, { EmptyState } from '../../components/LoadingSpinner';
-import { BLOOD_GROUP_LABELS, formatDateTime } from '../../utils/constants';
-import { AlertTriangle, Plus, Radio } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AlertTriangle, Plus, Radio } from 'lucide-react';
+import PageShell from '../../layouts/PageShell';
+import { useSocketReload } from '../../context/SocketContext';
+import { useApi } from '../../hooks/useApi';
+import { hospitalAPI } from '../../services/endpoints';
+import StatusBadge from '../../components/StatusBadge';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
+import { Alert } from '../../components/ui';
+import { BLOOD_GROUP_LABELS, formatDateTime } from '../../utils/constants';
+
+const SETUP = {
+  title: 'Register your hospital',
+  text: 'Add your hospital’s details and location. An administrator then verifies it, and you can raise emergency requests.',
+  to: '/hospital/register',
+  label: 'Register your hospital',
+};
 
 export default function HospitalDashboard() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { data, error, loading, reload } = useApi(() => hospitalAPI.getDashboard(), []);
 
-  const load = useCallback(() => {
-    hospitalAPI.getDashboard().then(({ data: res }) => setData(res.data)).finally(() => setLoading(false));
-  }, []);
+  // Donor responses and status changes arrive over the socket: refresh quietly.
+  useSocketReload(['emergency:donor-response', 'emergency:notification-sent', 'emergency:radius-expanded', 'emergency:fulfilled'], reload);
 
-  useEffect(load, [load]);
+  const shell = (children, actions, subtitle) => (
+    <PageShell title="Hospital dashboard" subtitle={subtitle || 'Emergency requests and donor responses.'} actions={actions}>
+      {children}
+    </PageShell>
+  );
 
-  // Auto-refresh when emergency events come in via socket (hospital room)
-  useSocketReload(['emergency:donor-response', 'emergency:notification-sent', 'emergency:radius-expanded', 'emergency:fulfilled'], load);
+  if (loading) return shell(<LoadingSpinner />);
+  if (error) return shell(<LoadError error={error} onRetry={reload} setup={SETUP} />);
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  const { hospital, activeEmergencies, requestHistory } = data;
+  const verified = hospital?.verificationStatus === 'VERIFIED';
 
-  const { hospital, activeEmergencies } = data;
+  return shell(
+    <div className="stack">
+      {!verified && (
+        <Alert
+          tone={hospital?.verificationStatus === 'REJECTED' ? 'danger' : 'warning'}
+          title={hospital?.verificationStatus === 'REJECTED' ? 'Your hospital was not verified' : 'Waiting for verification'}
+        >
+          {hospital?.verificationStatus === 'REJECTED'
+            ? 'Please check your details in your profile, or contact an administrator.'
+            : 'An administrator is reviewing your hospital. You can raise emergency requests as soon as it is verified.'}
+        </Alert>
+      )}
 
-  return (
-    <DashboardLayout>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Hospital Dashboard</h1>
-          <p className="text-gray-600">{hospital?.name}</p>
-        </div>
-        {hospital?.verificationStatus === 'VERIFIED' ? (
-          <Link to="/hospital/requests/new" className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700">
-            <Plus className="h-4 w-4" /> Emergency Request
-          </Link>
-        ) : (
-          <span className="rounded-lg bg-yellow-100 px-3 py-2 text-sm text-yellow-800">Pending Verification</span>
-        )}
-      </div>
-
-      <div className="rounded-xl bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Radio className="h-5 w-5 text-red-500" />
-          <h2 className="text-lg font-semibold">Active Emergency Requests</h2>
+      <section className="card">
+        <div className="card-head">
+          <h2 className="flex items-center gap-2"><Radio className="h-5 w-5 text-coral-deep" /> Active emergencies</h2>
+          <Link to="/hospital/requests" className="inline-link">All emergencies →</Link>
         </div>
         {activeEmergencies?.length ? (
-          <div className="mt-4 space-y-4">
+          <ul className="mt-4 flex flex-col gap-2.5">
             {activeEmergencies.map((req) => (
-              <Link key={req.id} to={`/hospital/requests/${req.id}`}
-                className="block rounded-lg border border-gray-200 p-4 hover:border-red-300">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="h-5 w-5 text-red-500" />
-                    <span className="font-semibold">{BLOOD_GROUP_LABELS[req.bloodGroup]}</span>
-                    <span className="text-gray-600">× {req.requiredUnits} units</span>
+              <li key={req.id}>
+                <Link to={`/hospital/requests/${req.id}`} className="row-card">
+                  <span className="avatar" aria-hidden="true"><AlertTriangle className="h-5 w-5" /></span>
+                  <div className="grow">
+                    <strong>{BLOOD_GROUP_LABELS[req.bloodGroup]} · {req.requiredUnits} {req.requiredUnits === 1 ? 'unit' : 'units'}</strong>
+                    <small>Notified {req.notifiedCount} · Accepted {req.acceptedUnits}/{req.requiredUnits} · Radius {req.currentRadiusKm} km</small>
                   </div>
                   <StatusBadge status={req.status} />
-                </div>
-                <div className="mt-2 flex gap-4 text-sm text-gray-600">
-                  <span>Notified: {req.notifiedCount}</span>
-                  <span>Accepted: {req.acceptedUnits}/{req.requiredUnits}</span>
-                  <span>Radius: {req.currentRadiusKm} km</span>
-                </div>
-              </Link>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
-          <EmptyState title="No active emergencies" description="Create an emergency request when blood is urgently needed." />
+          <div className="mt-4">
+            <EmptyState
+              title="No active emergencies"
+              description="Raise an emergency request when blood is urgently needed."
+              action={verified && <Link to="/hospital/requests/new" className="btn btn-primary btn-sm">Raise an emergency request</Link>}
+            />
+          </div>
         )}
+      </section>
+
+      <div className="grid-2">
+        <section className="card">
+          <h2 className="card-title">Recent requests</h2>
+          {requestHistory?.length ? (
+            <ul className="mt-3 flex flex-col gap-2">
+              {requestHistory.slice(0, 5).map((r) => (
+                <li key={r.id}>
+                  <Link to={`/hospital/requests/${r.id}`} className="row-card !p-3">
+                    <div className="grow">
+                      <strong>{BLOOD_GROUP_LABELS[r.bloodGroup]} × {r.requiredUnits}</strong>
+                      <small>{formatDateTime(r.createdAt)}</small>
+                    </div>
+                    <StatusBadge status={r.status} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-faint">Nothing yet.</p>
+          )}
+        </section>
+
+        <section className="card">
+          <h2 className="card-title">Quick links</h2>
+          <ul className="mt-3 flex flex-col gap-2">
+            <li><Link to="/blood-search" className="inline-link">Search blood bank stock →</Link></li>
+            <li><Link to="/hospital/blood-requests" className="inline-link">Routine blood requests →</Link></li>
+            <li><Link to="/hospital/profile" className="inline-link">Hospital profile →</Link></li>
+          </ul>
+        </section>
       </div>
-    </DashboardLayout>
+    </div>,
+    verified
+      ? <Link to="/hospital/requests/new" className="btn btn-primary btn-sm"><Plus className="h-4 w-4" /> Emergency request</Link>
+      : <StatusBadge status="PENDING" label="Pending verification" />,
+    hospital?.name,
   );
 }

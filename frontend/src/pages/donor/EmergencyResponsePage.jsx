@@ -1,29 +1,23 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { emergencyAPI } from '../../services/endpoints';
 import { useSocket } from '../../context/SocketContext';
-import DashboardLayout from '../../layouts/DashboardLayout';
+import PageShell from '../../layouts/PageShell';
+import { Alert, Fact } from '../../components/ui';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { BLOOD_GROUP_LABELS, formatDateTime } from '../../utils/constants';
-import { MapPin, Navigation, WifiOff, AlertTriangle, CheckCircle, XCircle, ExternalLink } from 'lucide-react';
+import { MapPin, Navigation, WifiOff, AlertTriangle, XCircle, ExternalLink } from 'lucide-react';
 import { fetchDrivingRoute, straightLine } from '../../utils/routing';
-
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
 
 const HOSPITAL_ICON = new L.Icon({
   iconUrl: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 50" width="40" height="50">
-      <circle cx="20" cy="20" r="18" fill="#ef4444" stroke="white" stroke-width="3"/>
+      <circle cx="20" cy="20" r="18" fill="#ce2f4b" stroke="white" stroke-width="3"/>
       <text x="20" y="26" text-anchor="middle" font-size="18" fill="white">🏥</text>
-      <polygon points="20,48 10,34 30,34" fill="#ef4444"/>
+      <polygon points="20,48 10,34 30,34" fill="#ce2f4b"/>
     </svg>
   `),
   iconSize: [40, 50], iconAnchor: [20, 50], popupAnchor: [0, -50],
@@ -32,9 +26,9 @@ const HOSPITAL_ICON = new L.Icon({
 const DONOR_ICON = new L.Icon({
   iconUrl: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 50" width="40" height="50">
-      <circle cx="20" cy="20" r="18" fill="#2563eb" stroke="white" stroke-width="3"/>
+      <circle cx="20" cy="20" r="18" fill="#1e2a3a" stroke="white" stroke-width="3"/>
       <text x="20" y="26" text-anchor="middle" font-size="18" fill="white">📍</text>
-      <polygon points="20,48 10,34 30,34" fill="#2563eb"/>
+      <polygon points="20,48 10,34 30,34" fill="#1e2a3a"/>
     </svg>
   `),
   iconSize: [40, 50], iconAnchor: [20, 50], popupAnchor: [0, -50],
@@ -78,13 +72,13 @@ const STATUS = {
 };
 
 const STATUS_UI = {
-  [STATUS.IDLE]: { color: 'bg-gray-100 text-gray-700', icon: MapPin, text: 'Location sharing not started' },
-  [STATUS.REQUESTING]: { color: 'bg-blue-100 text-blue-700', icon: Navigation, text: 'Requesting location permission...' },
-  [STATUS.ACTIVE]: { color: 'bg-green-100 text-green-700', icon: Navigation, text: 'Location sharing active' },
-  [STATUS.DENIED]: { color: 'bg-red-100 text-red-700', icon: AlertTriangle, text: 'Location permission denied' },
-  [STATUS.UNAVAILABLE]: { color: 'bg-orange-100 text-orange-700', icon: AlertTriangle, text: 'Location unavailable' },
-  [STATUS.STOPPED]: { color: 'bg-gray-100 text-gray-700', icon: XCircle, text: 'Location sharing stopped' },
-  [STATUS.DISCONNECTED]: { color: 'bg-yellow-100 text-yellow-700', icon: WifiOff, text: 'Connection lost — reconnecting...' },
+  [STATUS.IDLE]: { color: 'bg-surface text-dim', icon: MapPin, text: 'Location sharing not started' },
+  [STATUS.REQUESTING]: { color: 'bg-[var(--sky-wash)] text-[var(--sky-deep)]', icon: Navigation, text: 'Requesting location permission...' },
+  [STATUS.ACTIVE]: { color: 'bg-[var(--mint-wash)] text-mint-deep', icon: Navigation, text: 'Location sharing active' },
+  [STATUS.DENIED]: { color: 'bg-[var(--coral-wash)] text-coral-deep', icon: AlertTriangle, text: 'Location permission denied' },
+  [STATUS.UNAVAILABLE]: { color: 'bg-[var(--amber-wash)] text-[var(--amber-deep)]', icon: AlertTriangle, text: 'Location unavailable' },
+  [STATUS.STOPPED]: { color: 'bg-surface text-dim', icon: XCircle, text: 'Location sharing stopped' },
+  [STATUS.DISCONNECTED]: { color: 'bg-[var(--amber-wash)] text-[var(--amber-deep)]', icon: WifiOff, text: 'Connection lost — reconnecting...' },
 };
 
 // Sub-component: map with actual driving route
@@ -113,7 +107,7 @@ function DonorRouteMap({ hospital, donorPos, routeCoords, setRouteCoords }) {
   const hospPos = [hospital.latitude, hospital.longitude];
 
   return (
-    <div className="h-64 overflow-hidden rounded-xl ring-1 ring-gray-200">
+    <div className="h-64 overflow-hidden rounded-xl ring-1 ring-line">
       <MapContainer
         center={hospPos}
         zoom={13}
@@ -139,7 +133,7 @@ function DonorRouteMap({ hospital, donorPos, routeCoords, setRouteCoords }) {
         {routeCoords.length > 0 && (
           <Polyline
             positions={routeCoords}
-            pathOptions={{ color: '#2563eb', weight: 4, opacity: 0.8 }}
+            pathOptions={{ color: '#1e2a3a', weight: 4, opacity: 0.8 }}
           />
         )}
       </MapContainer>
@@ -159,6 +153,7 @@ export default function EmergencyResponsePage() {
   const [lastUpdateTime, setLastUpdateTime] = useState(null);
   const [donorPos, setDonorPos] = useState(null);
   const [routeCoords, setRouteCoords] = useState([]);
+  const [notice, setNotice] = useState(null);
 
   const watchIdRef = useRef(null);
   const lastPositionRef = useRef(null);
@@ -189,7 +184,7 @@ export default function EmergencyResponsePage() {
       }),
       on('donor:tracking-stopped', ({ reason }) => {
         stopTracking();
-        alert(reason || 'Tracking stopped');
+        setNotice({ tone: 'info', text: reason || 'Location sharing stopped.' });
       }),
       on('error', (err) => {
         console.error('[Socket] Error:', err.message);
@@ -299,14 +294,26 @@ export default function EmergencyResponsePage() {
         navigate('/donor/dashboard');
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to respond');
+      setNotice({ tone: 'danger', text: err.response?.data?.message || 'Failed to respond. Please try again.' });
     } finally {
       setResponding(false);
     }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
-  if (!request) return <DashboardLayout><p>Emergency request not found</p></DashboardLayout>;
+  const crumbs = [{ label: 'Donor', to: '/donor/dashboard' }];
+
+  if (loading) return <PageShell title="Emergency request" crumbs={crumbs}><LoadingSpinner /></PageShell>;
+  if (!request) {
+    return (
+      <PageShell title="Request not found" crumbs={crumbs}>
+        <div className="card mx-auto max-w-xl text-center">
+          <h2>We could not find that request</h2>
+          <p className="mt-2 text-sm text-dim">It may have been cancelled, or the link is wrong.</p>
+          <div className="form-actions mt-4 justify-center"><Link to="/donor/dashboard" className="btn btn-primary">Back to dashboard</Link></div>
+        </div>
+      </PageShell>
+    );
+  }
 
   const isActive = !['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(request.status);
   const myStatus = request.donorResponses?.[0]?.status;
@@ -315,150 +322,105 @@ export default function EmergencyResponsePage() {
   const TrackingIcon = trackingUi.icon;
 
   return (
-    <DashboardLayout>
-      <div className="mx-auto max-w-lg space-y-4">
-        {/* Emergency Banner */}
-        <div className="rounded-xl bg-red-50 p-5 text-center ring-1 ring-red-200">
-          <h1 className="text-xl font-bold text-red-800">Emergency Blood Required</h1>
-          <p className="mt-2 text-4xl font-bold text-red-600">{BLOOD_GROUP_LABELS[request.bloodGroup]}</p>
-        </div>
+    <PageShell
+      title={`${BLOOD_GROUP_LABELS[request.bloodGroup]} blood needed`}
+      subtitle={request.hospital?.name}
+      crumbs={crumbs}
+      narrow
+    >
+      <div className="stack">
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
 
-        {/* Details */}
-        <div className="rounded-xl bg-white p-5 shadow-sm space-y-3">
-          <div className="flex justify-between"><span className="text-gray-600">Hospital</span><span className="font-medium">{request.hospital?.name}</span></div>
-          <div className="flex justify-between"><span className="text-gray-600">Units Required</span><span className="font-medium">{request.requiredUnits}</span></div>
-          <div className="flex justify-between"><span className="text-gray-600">Required By</span><span className="font-medium">{formatDateTime(request.requiredBy)}</span></div>
+        <section className="card text-center">
+          <p className="eyebrow">Emergency blood required</p>
+          <p className="mt-1 font-display text-6xl font-extrabold text-coral-deep">{BLOOD_GROUP_LABELS[request.bloodGroup]}</p>
+          <div className="fact-grid mt-5 text-left">
+            <Fact label="Hospital">{request.hospital?.name}</Fact>
+            <Fact label="Units needed">{request.requiredUnits}</Fact>
+            <Fact label="Needed by">{formatDateTime(request.requiredBy)}</Fact>
+          </div>
           {request.instructions && (
-            <div><span className="text-gray-600">Instructions:</span><p className="mt-1 text-sm">{request.instructions}</p></div>
+            <p className="mt-4 text-left text-sm text-dim"><strong className="text-ink">Instructions:</strong> {request.instructions}</p>
           )}
-          <p className="text-xs text-gray-400 pt-1">Patient identity is not shared. Only respond if you are available and eligible.</p>
-        </div>
+          <p className="mt-4 text-xs text-faint">The patient&apos;s identity is not shared. Only respond if you are available and eligible.</p>
+        </section>
 
-        {/* Accept / Decline (shown if not yet accepted) */}
         {canRespond && (
-          <div className="flex gap-3">
-            <button onClick={() => respond('ACCEPTED')} disabled={responding}
-              className="flex-1 rounded-xl bg-green-600 py-3 font-semibold text-white hover:bg-green-700 disabled:opacity-50 transition-colors">
-              {responding ? 'Processing...' : 'Accept'}
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => respond('ACCEPTED')} disabled={responding} className="btn btn-success">
+              {responding ? 'Processing…' : 'Accept'}
             </button>
-            <button onClick={() => respond('REJECTED')} disabled={responding}
-              className="flex-1 rounded-xl border border-gray-300 py-3 font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors">
-              Decline
-            </button>
+            <button type="button" onClick={() => respond('REJECTED')} disabled={responding} className="btn btn-outline">Decline</button>
           </div>
         )}
 
-        {/* Live Location Tracking (shown after accepting) */}
+        {hasAccepted && (
+          <Alert tone="success" title="You have accepted this request">
+            Please go to {request.hospital?.name} as soon as you can.
+          </Alert>
+        )}
+
         {hasAccepted && isActive && (
-          <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-gray-900 flex items-center gap-2">
-                <Navigation className="h-5 w-5 text-blue-600" />
-                Live Location Sharing
-              </h2>
+          <section className="card">
+            <div className="card-head">
+              <h2 className="flex items-center gap-2"><Navigation className="h-5 w-5 text-coral-deep" /> Share live location</h2>
               {lastUpdateTime && trackingStatus === STATUS.ACTIVE && (
-                <span className="text-xs text-gray-400">
-                  Updated {Math.round((Date.now() - lastUpdateTime) / 1000)}s ago
-                </span>
+                <span className="text-xs text-faint">Updated {Math.round((Date.now() - lastUpdateTime) / 1000)} s ago</span>
               )}
             </div>
 
-            {/* Status indicator */}
-            <div className={`mb-4 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${trackingUi.color}`}>
+            <div className={`mt-4 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${trackingUi.color}`} role="status">
               <TrackingIcon className="h-4 w-4 flex-shrink-0" />
               <span>{trackingUi.text}</span>
-              {trackingStatus === STATUS.ACTIVE && (
-                <span className="ml-auto h-2 w-2 animate-pulse rounded-full bg-green-500" />
-              )}
+              {trackingStatus === STATUS.ACTIVE && <span className="ml-auto h-2 w-2 animate-pulse rounded-full bg-mint-deep" />}
             </div>
 
-            {/* Privacy notice */}
-            <p className="mb-4 text-xs text-gray-500">
-              📍 Your location is shared <strong>only</strong> with the hospital during this emergency.
-              It stops automatically when you click Stop or when the emergency ends.
+            <p className="mt-3 text-xs text-faint">
+              Your location is shared <strong>only</strong> with the hospital during this emergency. It stops when you press Stop or when the emergency ends.
             </p>
 
-            {/* Browser limitation notice */}
             {!('geolocation' in navigator) && (
-              <div className="mb-3 rounded-lg bg-orange-50 p-3 text-xs text-orange-700 ring-1 ring-orange-200">
-                ⚠ Your browser does not support location sharing. Please use a modern browser.
-              </div>
+              <Alert tone="warning" className="mt-3">Your browser does not support location sharing. Please use a modern browser.</Alert>
             )}
 
-            {/* Buttons */}
-            <div className="flex gap-3">
-              {(trackingStatus === STATUS.IDLE || trackingStatus === STATUS.STOPPED || trackingStatus === STATUS.DENIED || trackingStatus === STATUS.UNAVAILABLE) && (
-                <button
-                  onClick={startTracking}
-                  disabled={!('geolocation' in navigator)}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                >
-                  <Navigation className="h-4 w-4" />
-                  Start Live Location Sharing
+            <div className="form-actions mt-4">
+              {[STATUS.IDLE, STATUS.STOPPED, STATUS.DENIED, STATUS.UNAVAILABLE].includes(trackingStatus) && (
+                <button type="button" onClick={startTracking} disabled={!('geolocation' in navigator)} className="btn btn-primary btn-block">
+                  <Navigation className="h-4 w-4" /> Start sharing my location
                 </button>
               )}
-
-              {(trackingStatus === STATUS.ACTIVE || trackingStatus === STATUS.REQUESTING || trackingStatus === STATUS.DISCONNECTED) && (
-                <button
-                  onClick={stopTracking}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-lg border border-red-300 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
-                >
-                  <XCircle className="h-4 w-4" />
-                  Stop Live Location Sharing
+              {[STATUS.ACTIVE, STATUS.REQUESTING, STATUS.DISCONNECTED].includes(trackingStatus) && (
+                <button type="button" onClick={stopTracking} className="btn btn-danger btn-block">
+                  <XCircle className="h-4 w-4" /> Stop sharing
                 </button>
               )}
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Accepted success */}
-        {hasAccepted && (
-          <div className="flex items-center gap-2 rounded-xl bg-green-50 p-4 ring-1 ring-green-200">
-            <CheckCircle className="h-5 w-5 text-green-600 flex-shrink-0" />
-            <div>
-              <p className="font-medium text-green-800">You have accepted this request</p>
-              <p className="text-sm text-green-700">Please proceed to {request.hospital?.name} as soon as possible.</p>
-            </div>
-          </div>
-        )}
-
-        {/* Navigation Map (shown after accepting) */}
         {hasAccepted && request.hospital?.latitude && request.hospital?.longitude && (
-          <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
-            <h2 className="mb-3 font-semibold text-gray-900 flex items-center gap-2">
-              <MapPin className="h-5 w-5 text-red-500" />
-              Navigate to Hospital
-            </h2>
-            <DonorRouteMap
-              hospital={request.hospital}
-              donorPos={donorPos}
-              routeCoords={routeCoords}
-              setRouteCoords={setRouteCoords}
-            />
+          <section className="card">
+            <h2 className="flex items-center gap-2"><MapPin className="h-5 w-5 text-coral-deep" /> Way to the hospital</h2>
+            <div className="mt-3">
+              <DonorRouteMap hospital={request.hospital} donorPos={donorPos} routeCoords={routeCoords} setRouteCoords={setRouteCoords} />
+            </div>
             <a
               href={`https://www.google.com/maps/dir/?api=1&destination=${request.hospital.latitude},${request.hospital.longitude}`}
-              target="_blank" rel="noopener noreferrer"
-              className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-ink btn-block mt-3"
             >
-              <ExternalLink className="h-4 w-4" />
-              Open in Google Maps
+              <ExternalLink className="h-4 w-4" /> Open in Google Maps
             </a>
-          </div>
+          </section>
         )}
 
-        {myStatus === 'DONATION_COMPLETED' && (
-          <div className="rounded-xl bg-green-50 p-4 text-center text-green-800 ring-1 ring-green-200">
-            <p className="font-medium">Thank you. Your donation has been recorded.</p>
-          </div>
-        )}
+        {myStatus === 'DONATION_COMPLETED' && <Alert tone="success" title="Thank you">Your donation has been recorded.</Alert>}
 
-        {/* Request ended */}
         {!isActive && (
-          <div className="rounded-xl bg-gray-50 p-4 text-center text-gray-600 ring-1 ring-gray-200">
-            <p className="font-medium">This emergency request is no longer active ({request.status})</p>
-          </div>
+          <Alert tone="info" title="This request is no longer active">Status: {request.status.replace(/_/g, ' ').toLowerCase()}.</Alert>
         )}
       </div>
-    </DashboardLayout>
+    </PageShell>
   );
 }

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import PageShell from '../../layouts/PageShell';
 import { appointmentAPI, bloodBankAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
+import { errorMessage } from '../../hooks/useApi';
 import StatusBadge from '../../components/StatusBadge';
 import LoadingSpinner, { EmptyState } from '../../components/LoadingSpinner';
-import { BLOOD_GROUP_LABELS, formatDate } from '../../utils/constants';
+import { Alert, Field } from '../../components/ui';
+import { formatDate } from '../../utils/constants';
 
 export default function DonorAppointments() {
   const [appointments, setAppointments] = useState([]);
@@ -12,92 +14,98 @@ export default function DonorAppointments() {
   const [loading, setLoading] = useState(true);
   const [booking, setBooking] = useState(false);
   const [form, setForm] = useState({ bloodBankId: '', slotId: '' });
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(null);
 
   const load = () => {
-    appointmentAPI.list().then(({ data }) => setAppointments(data.data)).finally(() => setLoading(false));
+    appointmentAPI.list()
+      .then(({ data }) => setAppointments(data.data))
+      .catch((err) => setMessage({ tone: 'danger', text: errorMessage(err, 'We could not load your appointments.') }))
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     load();
-    bloodBankAPI.list().then(({ data }) => setBanks(data.data));
+    bloodBankAPI.list().then(({ data }) => setBanks(data.data)).catch(() => {});
   }, []);
 
   const loadSlots = async (bankId) => {
     setForm({ bloodBankId: bankId, slotId: '' });
-    if (!bankId) { setSlots([]); return; }
-    const { data } = await bloodBankAPI.getSlots(bankId);
-    setSlots(data.data.filter((s) => s.bookedCount < s.capacity));
+    if (!bankId) {
+      setSlots([]);
+      return;
+    }
+    try {
+      const { data } = await bloodBankAPI.getSlots(bankId);
+      setSlots(data.data.filter((s) => s.bookedCount < s.capacity));
+    } catch {
+      setSlots([]);
+      setMessage({ tone: 'danger', text: 'We could not load that blood bank’s slots.' });
+    }
   };
 
   const book = async (e) => {
     e.preventDefault();
     setBooking(true);
-    setMessage('');
+    setMessage(null);
     try {
       await appointmentAPI.book({ slotId: form.slotId });
-      setMessage('Appointment booked successfully');
+      setMessage({ tone: 'success', text: 'Appointment booked. The blood bank will confirm it.' });
       setForm({ bloodBankId: '', slotId: '' });
       setSlots([]);
       load();
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Booking failed');
+      setMessage({ tone: 'danger', text: errorMessage(err, 'Booking failed. Please try again.') });
     } finally {
       setBooking(false);
     }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
-
   return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Appointments</h1>
+    <PageShell
+      title="Appointments"
+      subtitle="Book a slot at a blood bank and see your upcoming visits."
+      crumbs={[{ label: 'Donor', to: '/donor/dashboard' }]}
+    >
+      <div className="split">
+        <section className="stack">
+          <h2 className="text-lg">Your appointments</h2>
+          {loading ? <LoadingSpinner /> : appointments.length ? (
+            <ul className="flex flex-col gap-2.5">
+              {appointments.map((a) => (
+                <li key={a.id} className="row-card">
+                  <div className="grow">
+                    <strong>{a.bloodBank?.name}</strong>
+                    <small>{formatDate(a.slot?.date)} · {a.slot?.startTime}</small>
+                  </div>
+                  <StatusBadge status={a.status} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState title="No appointments yet" description="Book a slot at a nearby blood bank." />
+          )}
+        </section>
 
-      <form onSubmit={book} className="mb-8 max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-sm">
-        <h2 className="font-semibold">Book New Appointment</h2>
-        {message && <p className="text-sm text-primary-600">{message}</p>}
-        <div>
-          <label className="block text-sm font-medium">Blood Bank</label>
-          <select value={form.bloodBankId} onChange={(e) => loadSlots(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required>
-            <option value="">Select blood bank</option>
-            {banks.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.city}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium">Available Slot</label>
-          <select value={form.slotId} onChange={(e) => setForm({ ...form, slotId: e.target.value })}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required disabled={!slots.length}>
-            <option value="">Select slot</option>
-            {slots.map((s) => (
-              <option key={s.id} value={s.id}>
-                {formatDate(s.date)} • {s.startTime}–{s.endTime} ({s.capacity - s.bookedCount} left)
-              </option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" disabled={booking || !form.slotId}
-          className="rounded-lg bg-primary-600 px-4 py-2 text-white hover:bg-primary-700 disabled:opacity-50">
-          {booking ? 'Booking...' : 'Book Appointment'}
-        </button>
-      </form>
-
-      <h2 className="mb-4 text-lg font-semibold">Your Appointments</h2>
-      {appointments.length ? (
-        <div className="space-y-3">
-          {appointments.map((a) => (
-            <div key={a.id} className="rounded-xl bg-white p-4 shadow-sm">
-              <div className="flex justify-between">
-                <span className="font-medium">{a.bloodBank?.name}</span>
-                <StatusBadge status={a.status} />
-              </div>
-              <p className="text-sm text-gray-600">{formatDate(a.slot?.date)} • {a.slot?.startTime}</p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <EmptyState title="No appointments" description="Book an appointment at a nearby blood bank." />
-      )}
-    </DashboardLayout>
+        <form onSubmit={book} className="card form">
+          <h2 className="card-title">Book an appointment</h2>
+          {message && <Alert tone={message.tone}>{message.text}</Alert>}
+          <Field label="Blood bank" required>
+            <select className="input" value={form.bloodBankId} onChange={(e) => loadSlots(e.target.value)} required>
+              <option value="">Select a blood bank</option>
+              {banks.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.city}</option>)}
+            </select>
+          </Field>
+          <Field label="Available slot" required hint={form.bloodBankId && !slots.length ? 'This blood bank has no open slots right now.' : undefined}>
+            <select className="input" value={form.slotId} onChange={(e) => setForm({ ...form, slotId: e.target.value })} required disabled={!slots.length}>
+              <option value="">Select a slot</option>
+              {slots.map((s) => (
+                <option key={s.id} value={s.id}>{formatDate(s.date)} · {s.startTime}–{s.endTime} ({s.capacity - s.bookedCount} left)</option>
+              ))}
+            </select>
+          </Field>
+          <button type="submit" disabled={booking || !form.slotId} className="btn btn-primary">{booking ? 'Booking…' : 'Book appointment'}</button>
+        </form>
+      </div>
+    </PageShell>
   );
 }

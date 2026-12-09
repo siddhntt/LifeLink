@@ -1,189 +1,226 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { donorAPI } from '../../services/endpoints';
+import { AlertTriangle, Calendar, Heart, MapPin, QrCode } from 'lucide-react';
+import PageShell from '../../layouts/PageShell';
+import { useAuth } from '../../context/AuthContext';
 import { useSocketReload } from '../../context/SocketContext';
-import DashboardLayout from '../../layouts/DashboardLayout';
+import { useApi } from '../../hooks/useApi';
+import { donorAPI } from '../../services/endpoints';
 import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner, { EmptyState } from '../../components/LoadingSpinner';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
+import { Alert, Metric, Toggle } from '../../components/ui';
 import { BLOOD_GROUP_LABELS, formatDate, formatDateTime } from '../../utils/constants';
-import { Heart, Calendar, AlertTriangle, ToggleLeft, ToggleRight, MapPin } from 'lucide-react';
 
-function formatLocationAge(isoDate) {
-  const diffMs = Date.now() - new Date(isoDate).getTime();
-  const mins = Math.floor(diffMs / 60000);
+function locationAge(isoDate) {
+  const mins = Math.floor((Date.now() - new Date(isoDate).getTime()) / 60000);
   if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
+const SETUP = {
+  title: 'Finish your donor profile',
+  text: 'We need your blood group, date of birth and weight before we can match you to a request.',
+  to: '/donor/profile',
+  label: 'Complete your profile',
+};
+
 export default function DonorDashboard() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const { data, error, loading, reload } = useApi(() => donorAPI.getDashboard(), []);
   const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState('');
 
-  const load = useCallback(() => {
-    donorAPI.getDashboard().then(({ data: res }) => setData(res.data)).finally(() => setLoading(false));
-  }, []);
-
-  useEffect(load, [load]);
-
-  // Auto-refresh when new emergency notification arrives
-  useSocketReload(['notification:new'], load);
+  // A new alert arrives over the socket: refresh quietly.
+  useSocketReload(['notification:new'], reload);
 
   const toggleAvailability = async () => {
-    if (!data?.profile) return;
     setToggling(true);
-    const newStatus = data.profile.availability === 'AVAILABLE' ? 'NOT_AVAILABLE' : 'AVAILABLE';
-    await donorAPI.updateAvailability(newStatus);
-    load();
-    setToggling(false);
+    setToggleError('');
+    try {
+      await donorAPI.updateAvailability(data.profile.availability === 'AVAILABLE' ? 'NOT_AVAILABLE' : 'AVAILABLE');
+      reload();
+    } catch {
+      setToggleError('We could not change your availability. Please try again.');
+    } finally {
+      setToggling(false);
+    }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  const shell = (children) => (
+    <PageShell
+      title="Donor dashboard"
+      subtitle="Your status, emergency alerts and upcoming appointments."
+      actions={<Link to="/camps" className="btn btn-outline btn-sm">Find a camp</Link>}
+    >
+      {children}
+    </PageShell>
+  );
+
+  if (loading) return shell(<LoadingSpinner />);
+  if (error) return shell(<LoadError error={error} onRetry={reload} setup={SETUP} />);
 
   const { profile, evaluation, donations, appointments, emergencyResponses, nearbyCamps, stats } = data;
+  const groupLabel = profile?.bloodGroup ? BLOOD_GROUP_LABELS[profile.bloodGroup] : '?';
+  const needsAttention = evaluation && evaluation.status !== 'ELIGIBLE' && evaluation.reasons?.length > 0;
 
-  return (
-    <DashboardLayout>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">Donor Dashboard</h1>
-        <p className="text-gray-600">Welcome back, manage your donation profile and respond to emergencies</p>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-xl bg-white p-6 shadow-sm lg:col-span-2">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Your Status</h2>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <StatusBadge status={profile?.bloodGroup ? BLOOD_GROUP_LABELS[profile.bloodGroup] : 'Unknown'} />
+  return shell(
+    <div className="split">
+      <div className="stack">
+        <section className="card">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="avatar lg" aria-hidden="true">{groupLabel}</span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xl">{user?.fullName || 'Donor'}</h2>
+              <p className="text-sm text-dim">
+                {[profile?.city, profile?.state].filter(Boolean).join(', ') || 'Add your city in your profile'}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
                 <StatusBadge status={evaluation?.status} />
                 <StatusBadge status={profile?.availability} />
               </div>
             </div>
-            <button
-              onClick={toggleAvailability}
+          </div>
+
+          <div className="metric-grid mt-5">
+            <Metric value={stats.totalDonations} label="Donations made" />
+            <Metric value={stats.responseCount} label="Alerts received" />
+            <Metric value={stats.acceptCount} label="Requests accepted" />
+            <Metric value={evaluation?.nextEligibleDate ? formatDate(evaluation.nextEligibleDate) : 'Now'} label="Can donate from" />
+          </div>
+
+          <div className="mt-5">
+            <Toggle
+              checked={profile?.availability === 'AVAILABLE'}
+              onChange={toggleAvailability}
               disabled={toggling}
-              className="flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50"
-            >
-              {profile?.availability === 'AVAILABLE' ? (
-                <><ToggleRight className="h-5 w-5 text-green-600" /> Available</>
-              ) : (
-                <><ToggleLeft className="h-5 w-5 text-gray-400" /> Not Available</>
-              )}
-            </button>
+              label="Available to donate"
+              hint="Turn off when you are away or unwell. You will not be alerted."
+            />
+            {toggleError && <p className="mt-2 text-sm text-coral-deep" role="alert">{toggleError}</p>}
           </div>
 
-          {evaluation?.nextEligibleDate && (
-            <p className="mt-3 text-sm text-gray-600">
-              Next eligible donation: {formatDate(evaluation.nextEligibleDate)}
-            </p>
+          {needsAttention && (
+            <Alert tone="warning" className="mt-4" title="Why you may not be alerted right now">
+              <ul className="list-disc pl-4">{evaluation.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+              <Link to="/donor/profile" className="inline-link mt-2">Update your profile →</Link>
+            </Alert>
           )}
-          <p className="mt-2 text-xs text-gray-400">{evaluation?.disclaimer}</p>
 
-          {/* Location freshness indicator */}
-          <div className="mt-3 flex items-center gap-1.5 text-xs">
-            <MapPin className="h-3.5 w-3.5 text-gray-400" />
-            {profile?.locationUpdatedAt ? (
-              <span className="text-gray-500">
-                📍 Location updated {formatLocationAge(profile.locationUpdatedAt)}
-              </span>
-            ) : profile?.latitude ? (
-              <span className="text-amber-600">
-                ⚠️ Using registration location — open the app regularly to keep it fresh
-              </span>
-            ) : (
-              <span className="text-red-500">
-                ❌ No location set — enable location to receive emergency alerts
-              </span>
-            )}
-          </div>
-        </div>
+          <p className="mt-4 flex items-center gap-1.5 text-xs text-faint">
+            <MapPin className="h-3.5 w-3.5" />
+            {profile?.locationUpdatedAt
+              ? `Location updated ${locationAge(profile.locationUpdatedAt)}`
+              : profile?.latitude
+                ? 'Using your registration location. Open LifeLink now and then to keep it fresh.'
+                : 'No location yet. Allow location so we can alert you about nearby emergencies.'}
+          </p>
+          {evaluation?.disclaimer && <p className="mt-1 text-xs text-faint">{evaluation.disclaimer}</p>}
+        </section>
 
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold">Stats</h2>
-          <div className="mt-4 space-y-3">
-            <div className="flex justify-between"><span className="text-gray-600">Total Donations</span><span className="font-semibold">{stats.totalDonations}</span></div>
-            <div className="flex justify-between"><span className="text-gray-600">Emergency Responses</span><span className="font-semibold">{stats.responseCount}</span></div>
-            <div className="flex justify-between"><span className="text-gray-600">Accepted</span><span className="font-semibold">{stats.acceptCount}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-red-500" />
-            <h2 className="text-lg font-semibold">Recent Emergency Requests</h2>
+        <section className="card">
+          <div className="card-head">
+            <h2 className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-coral-deep" /> Emergency requests</h2>
+            <Link to="/donor/notifications" className="inline-link">All alerts →</Link>
           </div>
           {emergencyResponses?.length ? (
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-4 flex flex-col gap-2.5">
               {emergencyResponses.map((r) => (
-                <li key={r.id} className="rounded-lg border border-gray-200 p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium">{r.emergencyRequest?.hospital?.name}</span>
-                    <StatusBadge status={r.status} />
+                <li key={r.id} className="row-card">
+                  <span className="avatar" aria-hidden="true">{BLOOD_GROUP_LABELS[r.emergencyRequest?.bloodGroup] || '?'}</span>
+                  <div className="grow">
+                    <strong>{r.emergencyRequest?.hospital?.name || 'Hospital'}</strong>
+                    <small>{formatDateTime(r.notifiedAt)}</small>
                   </div>
-                  <p className="mt-1 text-sm text-gray-600">
-                    {BLOOD_GROUP_LABELS[r.emergencyRequest?.bloodGroup]} • {formatDateTime(r.notifiedAt)}
-                  </p>
+                  <StatusBadge status={r.status} />
                   {['NOTIFIED', 'VIEWED'].includes(r.status) && (
-                    <div className="mt-2 flex gap-2">
-                      <Link to={`/donor/emergency/${r.emergencyRequestId}`} className="rounded bg-green-600 px-3 py-1 text-xs text-white">Respond</Link>
-                    </div>
+                    <Link to={`/donor/emergency/${r.emergencyRequestId}`} className="btn btn-primary btn-sm">Respond</Link>
+                  )}
+                  {['ACCEPTED', 'ARRIVED'].includes(r.status) && (
+                    <Link to={`/donor/emergency/${r.emergencyRequestId}`} className="btn btn-outline btn-sm">Open</Link>
                   )}
                 </li>
               ))}
             </ul>
           ) : (
-            <EmptyState title="No emergency requests" description="You'll be notified when nearby emergencies need your blood group." />
+            <div className="mt-4"><EmptyState title="No emergency requests" description="You will be alerted when a hospital near you needs your blood group." /></div>
           )}
-        </div>
+        </section>
 
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2">
-            <Calendar className="h-5 w-5 text-accent-600" />
-            <h2 className="text-lg font-semibold">Upcoming Appointments</h2>
+        <section className="card">
+          <div className="card-head">
+            <h2 className="flex items-center gap-2"><Heart className="h-5 w-5 text-coral-deep" /> Camps near you</h2>
+            <Link to="/camps" className="inline-link">All camps →</Link>
+          </div>
+          {nearbyCamps?.length ? (
+            <div className="grid-2 mt-4">
+              {nearbyCamps.map((camp) => (
+                <Link key={camp.id} to={`/camps/${camp.id}`} className="row-card">
+                  <div className="grow">
+                    <strong>{camp.name}</strong>
+                    <small>{camp.city} · {formatDate(camp.date)}</small>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4"><EmptyState title="No upcoming camps nearby" action={<Link to="/camps" className="inline-link">Browse all camps</Link>} /></div>
+          )}
+        </section>
+      </div>
+
+      <aside className="stack">
+        <section className="card">
+          <div className="card-head">
+            <h2 className="flex items-center gap-2"><Calendar className="h-5 w-5 text-coral-deep" /> Appointments</h2>
           </div>
           {appointments?.length ? (
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-3 flex flex-col gap-2.5">
               {appointments.map((a) => (
-                <li key={a.id} className="rounded-lg border border-gray-200 p-3">
-                  <div className="flex justify-between">
-                    <span className="font-medium">{a.bloodBank?.name}</span>
-                    <StatusBadge status={a.status} />
+                <li key={a.id} className="row-card !p-3">
+                  <div className="grow">
+                    <strong>{a.bloodBank?.name}</strong>
+                    <small>{formatDate(a.slot?.date)} · {a.slot?.startTime}</small>
                   </div>
-                  <p className="text-sm text-gray-600">{formatDate(a.slot?.date)} • {a.slot?.startTime}</p>
+                  <StatusBadge status={a.status} />
                 </li>
               ))}
             </ul>
           ) : (
-            <EmptyState title="No appointments" action={<Link to="/donor/appointments" className="text-primary-600 hover:underline">Book an appointment</Link>} />
+            <p className="mt-3 text-sm text-faint">No upcoming appointments.</p>
           )}
-        </div>
-      </div>
+          <Link to="/donor/appointments" className="inline-link mt-3">Book an appointment →</Link>
+        </section>
 
-      <div className="mt-6 rounded-xl bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Heart className="h-5 w-5 text-primary-600" />
-          <h2 className="text-lg font-semibold">Nearby Donation Camps</h2>
-        </div>
-        {nearbyCamps?.length ? (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {nearbyCamps.map((camp) => (
-              <Link key={camp.id} to={`/camps/${camp.id}`} className="rounded-lg border border-gray-200 p-4 hover:border-primary-300">
-                <h3 className="font-medium">{camp.name}</h3>
-                <p className="text-sm text-gray-600">{camp.city} • {formatDate(camp.date)}</p>
-              </Link>
-            ))}
+        <section className="card">
+          <div className="card-head">
+            <h2>Recent donations</h2>
+            <Link to="/donor/history" className="inline-link">History →</Link>
           </div>
-        ) : (
-          <EmptyState title="No upcoming camps nearby" action={<Link to="/camps" className="text-primary-600 hover:underline">Browse all camps</Link>} />
-        )}
-      </div>
-    </DashboardLayout>
+          {donations?.length ? (
+            <ul className="mt-3 flex flex-col gap-2">
+              {donations.map((d) => (
+                <li key={d.id} className="text-sm">
+                  <strong>{formatDate(d.donationDate)}</strong>
+                  <span className="text-faint"> · {d.bloodBank?.name || 'Blood bank'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-faint">Your donations will appear here once a blood bank records them.</p>
+          )}
+        </section>
+
+        <section className="card">
+          <h2 className="card-title">Quick links</h2>
+          <ul className="mt-3 flex flex-col gap-2">
+            <li><Link to="/donor/camp-check-in" className="inline-link"><QrCode className="h-4 w-4" /> Camp check-in</Link></li>
+            <li><Link to="/donor/profile" className="inline-link">Update my profile →</Link></li>
+            <li><Link to="/donate#eligibility" className="inline-link">Eligibility check →</Link></li>
+          </ul>
+        </section>
+      </aside>
+    </div>,
   );
 }

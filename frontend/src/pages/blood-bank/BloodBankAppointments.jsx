@@ -1,73 +1,111 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import PageShell from '../../layouts/PageShell';
 import { appointmentAPI, bloodBankAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
+import { errorMessage, useApi } from '../../hooks/useApi';
 import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
+import { Alert, Field } from '../../components/ui';
 import { formatDate } from '../../utils/constants';
 
+const BLANK = { date: '', startTime: '09:00', endTime: '10:00', capacity: 5 };
+
 export default function BloodBankAppointments() {
-  const [appointments, setAppointments] = useState([]);
-  const [slotForm, setSlotForm] = useState({ date: '', startTime: '09:00', endTime: '10:00', capacity: 5 });
-  const [loading, setLoading] = useState(true);
-
-  const load = () => {
-    bloodBankAPI.getDashboard().then(({ data }) => {
-      setAppointments(data.data.appointments || []);
-    }).finally(() => setLoading(false));
-  };
-
-  useEffect(load, []);
+  const { data, error, loading, reload } = useApi(() => bloodBankAPI.getDashboard(), []);
+  const [slotForm, setSlotForm] = useState(BLANK);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
 
   const updateStatus = async (id, status) => {
-    await appointmentAPI.update(id, { status });
-    load();
+    setMessage(null);
+    try {
+      await appointmentAPI.update(id, { status });
+      reload();
+    } catch (err) {
+      setMessage({ tone: 'danger', text: errorMessage(err, 'We could not update that appointment.') });
+    }
   };
 
   const createSlot = async (e) => {
     e.preventDefault();
-    await bloodBankAPI.createSlot(slotForm);
-    setSlotForm({ date: '', startTime: '09:00', endTime: '10:00', capacity: 5 });
-    load();
+    setSaving(true);
+    setMessage(null);
+    try {
+      await bloodBankAPI.createSlot({ ...slotForm, capacity: Number(slotForm.capacity) });
+      setSlotForm(BLANK);
+      setMessage({ tone: 'success', text: 'Slot created. Donors can now book it.' });
+      reload();
+    } catch (err) {
+      setMessage({ tone: 'danger', text: errorMessage(err, 'We could not create that slot. Please check the details.') });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  const appointments = data?.appointments || [];
+  const set = (key) => (e) => setSlotForm({ ...slotForm, [key]: e.target.value });
 
   return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Appointments</h1>
+    <PageShell
+      title="Appointments"
+      subtitle="Open slots for donors and confirm the bookings you receive."
+      crumbs={[{ label: 'Blood bank', to: '/blood-bank/dashboard' }]}
+    >
+      {loading && <LoadingSpinner />}
+      {error && (
+        <LoadError
+          error={error}
+          onRetry={reload}
+          setup={{ title: 'Register your blood bank', text: 'You need a blood bank profile first.', to: '/blood-bank/register', label: 'Register your blood bank' }}
+        />
+      )}
+      {!loading && !error && (
+        <div className="split">
+          <section className="stack">
+            <h2 className="text-lg">Bookings</h2>
+            {message && <Alert tone={message.tone}>{message.text}</Alert>}
+            {appointments.length ? (
+              <ul className="flex flex-col gap-2.5">
+                {appointments.map((a) => (
+                  <li key={a.id} className="row-card">
+                    <div className="grow">
+                      <strong>{a.donorProfile?.user?.fullName || 'Donor'}</strong>
+                      <small>{formatDate(a.slot?.date)} · {a.slot?.startTime}</small>
+                      {a.donorProfile?.user?.phone && <small>{a.donorProfile.user.phone}</small>}
+                    </div>
+                    <StatusBadge status={a.status} />
+                    <div className="flex flex-wrap gap-2">
+                      {a.status === 'PENDING' && (
+                        <>
+                          <button type="button" onClick={() => updateStatus(a.id, 'CONFIRMED')} className="btn btn-success btn-sm">Confirm</button>
+                          <button type="button" onClick={() => updateStatus(a.id, 'REJECTED')} className="btn btn-outline btn-sm">Reject</button>
+                        </>
+                      )}
+                      {a.status === 'CONFIRMED' && (
+                        <button type="button" onClick={() => updateStatus(a.id, 'COMPLETED')} className="btn btn-primary btn-sm">Mark completed</button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState title="No bookings yet" description="Create a slot so donors can book." />
+            )}
+          </section>
 
-      <form onSubmit={createSlot} className="mb-8 flex flex-wrap gap-4 rounded-xl bg-white p-6 shadow-sm">
-        <h2 className="w-full font-semibold">Create Appointment Slot</h2>
-        <input type="date" value={slotForm.date} onChange={(e) => setSlotForm({ ...slotForm, date: e.target.value })} required className="rounded-lg border px-3 py-2" />
-        <input type="time" value={slotForm.startTime} onChange={(e) => setSlotForm({ ...slotForm, startTime: e.target.value })} className="rounded-lg border px-3 py-2" />
-        <input type="time" value={slotForm.endTime} onChange={(e) => setSlotForm({ ...slotForm, endTime: e.target.value })} className="rounded-lg border px-3 py-2" />
-        <input type="number" min="1" value={slotForm.capacity} onChange={(e) => setSlotForm({ ...slotForm, capacity: +e.target.value })} className="w-20 rounded-lg border px-3 py-2" />
-        <button type="submit" className="rounded-lg bg-primary-600 px-4 py-2 text-white">Create Slot</button>
-      </form>
-
-      <div className="space-y-3">
-        {appointments.map((a) => (
-          <div key={a.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-4 shadow-sm">
-            <div>
-              <p className="font-medium">{a.donorProfile?.user?.fullName}</p>
-              <p className="text-sm text-gray-600">{formatDate(a.slot?.date)} • {a.slot?.startTime}</p>
-              <p className="text-sm text-gray-500">{a.donorProfile?.user?.phone}</p>
+          <form onSubmit={createSlot} className="card form">
+            <h2 className="card-title">Create a slot</h2>
+            <Field label="Date" required><input className="input" type="date" value={slotForm.date} onChange={set('date')} required /></Field>
+            <div className="form-row">
+              <Field label="From"><input className="input" type="time" value={slotForm.startTime} onChange={set('startTime')} /></Field>
+              <Field label="To"><input className="input" type="time" value={slotForm.endTime} onChange={set('endTime')} /></Field>
             </div>
-            <div className="flex items-center gap-2">
-              <StatusBadge status={a.status} />
-              {a.status === 'PENDING' && (
-                <>
-                  <button onClick={() => updateStatus(a.id, 'CONFIRMED')} className="rounded bg-green-600 px-3 py-1 text-sm text-white">Confirm</button>
-                  <button onClick={() => updateStatus(a.id, 'REJECTED')} className="rounded border px-3 py-1 text-sm">Reject</button>
-                </>
-              )}
-              {a.status === 'CONFIRMED' && (
-                <button onClick={() => updateStatus(a.id, 'COMPLETED')} className="rounded bg-primary-600 px-3 py-1 text-sm text-white">Complete</button>
-              )}
+            <Field label="Donors per slot"><input className="input" type="number" min="1" max="100" value={slotForm.capacity} onChange={set('capacity')} /></Field>
+            <div className="form-actions">
+              <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Creating…' : 'Create slot'}</button>
             </div>
-          </div>
-        ))}
-      </div>
-    </DashboardLayout>
+          </form>
+        </div>
+      )}
+    </PageShell>
   );
 }

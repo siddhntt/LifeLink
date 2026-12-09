@@ -58,3 +58,17 @@ export function formatDateTime(date) {
     minute: '2-digit',
   });
 }
+
+// Red cells a patient of each group can receive. Whole blood is normally given in the patient's own group.
+export const RED_CELL_COMPATIBILITY = {
+  A_POS: ['A_POS', 'A_NEG', 'O_POS', 'O_NEG'],
+  A_NEG: ['A_NEG', 'O_NEG'],
+  B_POS: ['B_POS', 'B_NEG', 'O_POS', 'O_NEG'],
+  B_NEG: ['B_NEG', 'O_NEG'],
+  AB_POS: ['A_POS', 'A_NEG', 'B_POS', 'B_NEG', 'AB_POS', 'AB_NEG', 'O_POS', 'O_NEG'],
+  AB_NEG: ['A_NEG', 'B_NEG', 'AB_NEG', 'O_NEG'],
+  O_POS: ['O_POS', 'O_NEG'],
+  O_NEG: ['O_NEG'],
+};
+
+export const SEARCH_RADIUS_OPTIONS = [10, 25, 50, 100].map((km) => ({ value: km, label: `${km} km` }));

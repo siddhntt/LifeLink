@@ -1,53 +1,50 @@
-import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { emergencyAPI } from '../../services/endpoints';
-import { useSocketReload } from '../../context/SocketContext';
-import DashboardLayout from '../../layouts/DashboardLayout';
-import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner, { EmptyState } from '../../components/LoadingSpinner';
-import { BLOOD_GROUP_LABELS, formatDateTime } from '../../utils/constants';
 import { Plus } from 'lucide-react';
+import PageShell from '../../layouts/PageShell';
+import { useSocketReload } from '../../context/SocketContext';
+import { useApi } from '../../hooks/useApi';
+import { emergencyAPI } from '../../services/endpoints';
+import StatusBadge from '../../components/StatusBadge';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
+import { BLOOD_GROUP_LABELS, formatDateTime } from '../../utils/constants';
 
 export default function HospitalRequests() {
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data: requests, error, loading, reload } = useApi(() => emergencyAPI.list(), []);
 
-  const load = useCallback(() => {
-    emergencyAPI.list().then(({ data }) => setRequests(data.data)).finally(() => setLoading(false));
-  }, []);
-
-  useEffect(load, [load]);
-
-  // Auto-refresh when donor responses or status changes come in
-  useSocketReload(['emergency:donor-response', 'emergency:fulfilled', 'emergency:notification-sent', 'emergency:radius-expanded'], load);
-
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  // Donor responses and status changes arrive over the socket: refresh quietly.
+  useSocketReload(['emergency:donor-response', 'emergency:fulfilled', 'emergency:notification-sent', 'emergency:radius-expanded'], reload);
 
   return (
-    <DashboardLayout>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Emergency Requests</h1>
-        <Link to="/hospital/requests/new" className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700">
-          <Plus className="h-4 w-4" /> New Request
-        </Link>
-      </div>
-      {requests.length ? (
-        <div className="space-y-3">
+    <PageShell
+      title="Emergency requests"
+      subtitle="Every emergency your hospital has raised."
+      crumbs={[{ label: 'Hospital', to: '/hospital/dashboard' }]}
+      actions={<Link to="/hospital/requests/new" className="btn btn-primary btn-sm"><Plus className="h-4 w-4" /> New request</Link>}
+    >
+      {loading && <LoadingSpinner />}
+      {error && <LoadError error={error} onRetry={reload} setup={{ title: 'Register your hospital', text: 'You need a hospital profile first.', to: '/hospital/register', label: 'Register your hospital' }} />}
+      {!loading && !error && (requests.length ? (
+        <ul className="flex flex-col gap-2.5">
           {requests.map((r) => (
-            <Link key={r.id} to={`/hospital/requests/${r.id}`} className="block rounded-xl bg-white p-4 shadow-sm hover:border-red-200 border border-transparent">
-              <div className="flex justify-between">
-                <span className="font-semibold">{BLOOD_GROUP_LABELS[r.bloodGroup]} × {r.requiredUnits}</span>
+            <li key={r.id}>
+              <Link to={`/hospital/requests/${r.id}`} className="row-card">
+                <span className="avatar" aria-hidden="true">{BLOOD_GROUP_LABELS[r.bloodGroup]}</span>
+                <div className="grow">
+                  <strong>{r.requiredUnits} {r.requiredUnits === 1 ? 'unit' : 'units'} needed</strong>
+                  <small>Notified {r.notifiedCount} · Accepted {r.acceptedUnits}/{r.requiredUnits} · {formatDateTime(r.createdAt)}</small>
+                </div>
                 <StatusBadge status={r.status} />
-              </div>
-              <p className="mt-1 text-sm text-gray-600">
-                Notified: {r.notifiedCount} • Accepted: {r.acceptedUnits}/{r.requiredUnits} • {formatDateTime(r.createdAt)}
-              </p>
-            </Link>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        <EmptyState title="No requests yet" description="Create an emergency request when blood is urgently needed." />
-      )}
-    </DashboardLayout>
+        <EmptyState
+          title="No requests yet"
+          description="Raise an emergency request when blood is urgently needed."
+          action={<Link to="/hospital/requests/new" className="btn btn-primary btn-sm">New emergency request</Link>}
+        />
+      ))}
+    </PageShell>
   );
 }

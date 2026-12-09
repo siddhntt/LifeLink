@@ -1,109 +1,74 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle } from 'lucide-react';
+import PageShell from '../../layouts/PageShell';
 import { adminAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
+import { errorMessage, useApi } from '../../hooks/useApi';
 import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner, { EmptyState } from '../../components/LoadingSpinner';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
+import { Alert } from '../../components/ui';
 import { BLOOD_GROUP_LABELS, formatDateTime } from '../../utils/constants';
-import { AlertTriangle, CheckCircle, ShieldAlert } from 'lucide-react';
 
 export default function AdminFlaggedEmergencies() {
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data: requests, error, loading, reload } = useApi(() => adminAPI.getFlaggedEmergencies(), []);
   const [clearing, setClearing] = useState(null);
-
-  const load = () => {
-    adminAPI.getFlaggedEmergencies()
-      .then(({ data }) => setRequests(data.data))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(load, []);
+  const [message, setMessage] = useState(null);
 
   const clearFlag = async (id) => {
     if (!confirm('Clear this flag? The request will no longer appear in the flagged list.')) return;
     setClearing(id);
+    setMessage(null);
     try {
       await adminAPI.clearEmergencyFlag(id);
-      setRequests((prev) => prev.filter((r) => r.id !== id));
+      reload();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to clear flag');
+      setMessage({ tone: 'danger', text: errorMessage(err, 'Failed to clear the flag.') });
     } finally {
       setClearing(null);
     }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
-
   return (
-    <DashboardLayout>
-      <div className="mb-6 flex items-center gap-3">
-        <ShieldAlert className="h-7 w-7 text-yellow-500" />
-        <h1 className="text-2xl font-bold">Flagged Emergency Requests</h1>
-        {requests.length > 0 && (
-          <span className="rounded-full bg-yellow-100 px-3 py-1 text-sm font-medium text-yellow-700">
-            {requests.length} flagged
-          </span>
-        )}
-      </div>
-
-      <p className="mb-6 text-sm text-gray-500">
-        These emergency requests were flagged because a similar request was created by the same hospital within the past hour. 
-        Review each request and clear the flag if it is legitimate.
-      </p>
-
-      {requests.length ? (
-        <div className="space-y-4">
+    <PageShell
+      title="Flagged emergency requests"
+      subtitle="Requests flagged because the same hospital raised a similar one within the past hour. Clear the flag if the request is genuine."
+      crumbs={[{ label: 'Admin', to: '/admin/dashboard' }]}
+      actions={requests?.length > 0 && <span className="badge badge-warning">{requests.length} flagged</span>}
+    >
+      {message && <Alert tone={message.tone} className="mb-4">{message.text}</Alert>}
+      {loading && <LoadingSpinner />}
+      {error && <LoadError error={error} onRetry={reload} />}
+      {requests && (requests.length ? (
+        <ul className="flex flex-col gap-3">
           {requests.map((r) => {
             const responses = r.donorResponses || [];
             const accepted = responses.filter((d) => d.status === 'ACCEPTED').length;
-            const total = responses.length;
-
             return (
-              <div key={r.id} className="rounded-xl border border-yellow-200 bg-white p-5 shadow-sm">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-5 w-5 text-yellow-500" />
-                      <span className="text-lg font-semibold">
-                        {BLOOD_GROUP_LABELS[r.bloodGroup]} × {r.requiredUnits} units
-                      </span>
+              <li key={r.id} className="card !border-[var(--amber-deep)]/30">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AlertTriangle className="h-5 w-5 text-[var(--amber-deep)]" aria-hidden="true" />
+                      <h2 className="text-lg">{BLOOD_GROUP_LABELS[r.bloodGroup]} × {r.requiredUnits} {r.requiredUnits === 1 ? 'unit' : 'units'}</h2>
                       <StatusBadge status={r.status} />
                     </div>
-                    <p className="mt-1 text-sm text-gray-600">
-                      {r.hospital?.name} — {r.hospital?.city}
+                    <p className="mt-1 text-sm text-dim">{r.hospital?.name} — {r.hospital?.city}</p>
+                    <p className="mt-2 text-xs text-faint">
+                      Created {formatDateTime(r.createdAt)} · Notified {r.notifiedCount} · Accepted {accepted}/{responses.length} · Radius {r.currentRadiusKm} km
+                      {r.patientRef ? ` · Ref ${r.patientRef}` : ''}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-4 text-sm text-gray-500">
-                      <span>Created: {formatDateTime(r.createdAt)}</span>
-                      <span>Notified: {r.notifiedCount} donors</span>
-                      <span>Accepted: {accepted}/{total} responses</span>
-                      <span>Radius: {r.currentRadiusKm} km</span>
-                    </div>
-                    {r.patientRef && (
-                      <p className="mt-1 text-sm text-gray-500">Patient Ref: {r.patientRef}</p>
-                    )}
                   </div>
-                  <button
-                    onClick={() => clearFlag(r.id)}
-                    disabled={clearing === r.id}
-                    className="flex items-center gap-1.5 rounded-lg border border-green-300 bg-green-50 px-4 py-2 text-sm font-medium text-green-700 hover:bg-green-100 disabled:opacity-50"
-                  >
-                    <CheckCircle className="h-4 w-4" />
-                    {clearing === r.id ? 'Clearing...' : 'Clear Flag'}
+                  <button type="button" onClick={() => clearFlag(r.id)} disabled={clearing === r.id} className="btn btn-success btn-sm">
+                    <CheckCircle className="h-4 w-4" /> {clearing === r.id ? 'Clearing…' : 'Clear flag'}
                   </button>
                 </div>
-                <div className="mt-3 rounded-lg bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
-                  <span className="font-medium">Flag reason:</span> {r.flagReason}
-                </div>
-              </div>
+                <Alert tone="warning" className="mt-3" title="Flag reason">{r.flagReason}</Alert>
+              </li>
             );
           })}
-        </div>
+        </ul>
       ) : (
-        <EmptyState
-          title="No flagged requests"
-          description="Suspicious or duplicate emergency requests will appear here for admin review."
-        />
-      )}
-    </DashboardLayout>
+        <EmptyState title="No flagged requests" description="Suspicious or duplicate emergency requests will appear here for review." />
+      ))}
+    </PageShell>
   );
 }

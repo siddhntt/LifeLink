@@ -1,87 +1,166 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Copy } from 'lucide-react';
+import PageShell from '../../layouts/PageShell';
+import { useAuth } from '../../context/AuthContext';
 import { campAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
+import { errorMessage, useApi } from '../../hooks/useApi';
+import { cityByKey } from '../../config/places';
 import StatusBadge from '../../components/StatusBadge';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import LoadingSpinner, { EmptyState, LoadError } from '../../components/LoadingSpinner';
+import LocationPicker from '../../components/LocationPicker';
+import { Alert, Field } from '../../components/ui';
 import { formatDate } from '../../utils/constants';
 
+const BLANK = { name: '', date: '', startTime: '09:00', endTime: '17:00', address: '', city: '', state: '', capacity: 100, description: '' };
+
+const STATUS_HELP = {
+  PENDING_APPROVAL: 'Waiting for an administrator to approve it. It is not public yet.',
+  APPROVED: 'Approved. Donors can find it and register.',
+  ACTIVE: 'Approved. Donors can find it and register.',
+};
+
+function CheckInCode({ code }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard blocked: the code is still shown to read out */
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="text-faint">Check-in code</span>
+      <code className="rounded-lg bg-surface px-2 py-1 font-mono text-[0.72rem]">{code}</code>
+      <button type="button" onClick={copy} className="inline-link !text-xs"><Copy className="h-3.5 w-3.5" /> {copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
 export default function CampManage() {
-  const [camps, setCamps] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [form, setForm] = useState({
-    name: '', date: '', startTime: '09:00', endTime: '17:00',
-    address: '', city: '', state: '', capacity: 100, description: '', latitude: '', longitude: '',
-  });
-  const [message, setMessage] = useState('');
+  const { user } = useAuth();
+  const { data, error, loading, reload } = useApi(() => campAPI.mine(), []);
+  const [form, setForm] = useState(BLANK);
+  const [place, setPlace] = useState(cityByKey('raipur'));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
 
-  const load = () => {
-    campAPI.list().then(({ data }) => setCamps(data.data)).finally(() => setLoading(false));
-  };
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
-  useEffect(load, []);
-
-  const getLocation = () => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setForm({ ...form, latitude: pos.coords.latitude, longitude: pos.coords.longitude })
-    );
-  };
+  const isBank = user?.role === 'BLOOD_BANK';
+  const organisation = data?.organisation;
+  const camps = data?.camps || [];
+  const registerPath = isBank ? '/blood-bank/register' : '/camps/ngo-register';
 
   const create = async (e) => {
     e.preventDefault();
+    setSaving(true);
+    setMessage(null);
     try {
       await campAPI.create({
         ...form,
-        latitude: parseFloat(form.latitude),
-        longitude: parseFloat(form.longitude),
-        capacity: parseInt(form.capacity),
+        latitude: place.latitude,
+        longitude: place.longitude,
+        capacity: parseInt(form.capacity, 10),
+        description: form.description.trim() || undefined,
       });
-      setMessage('Camp created — pending admin approval');
-      load();
+      setMessage({ tone: 'success', text: 'Camp submitted. It appears in the public list once an administrator approves it.' });
+      setForm(BLANK);
+      reload();
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Failed');
+      setMessage({ tone: 'danger', text: errorMessage(err, 'We could not submit that camp. Please check the details.') });
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  const shell = (children) => (
+    <PageShell
+      title="My camps"
+      subtitle="Submit donation camps for approval, see their status and get the code donors use to check in."
+      crumbs={[{ label: isBank ? 'Blood bank' : 'Organisation', to: isBank ? '/blood-bank/dashboard' : undefined }]}
+      actions={organisation && <StatusBadge status={organisation.verificationStatus} label={`${organisation.name}: ${organisation.verificationStatus.toLowerCase()}`} />}
+    >
+      {children}
+    </PageShell>
+  );
 
-  return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Manage Camps</h1>
+  if (loading) return shell(<LoadingSpinner />);
+  if (error) return shell(<LoadError error={error} onRetry={reload} />);
 
-      <form onSubmit={create} className="mb-8 max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-sm">
-        <h2 className="font-semibold">Create Camp</h2>
-        {message && <p className="text-sm text-primary-600">{message}</p>}
-        {['name', 'address', 'city', 'state', 'description'].map((f) => (
-          <div key={f}>
-            <label className="block text-sm font-medium capitalize">{f}</label>
-            {f === 'description' ? (
-              <textarea value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-2" rows={2} />
-            ) : (
-              <input value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} required={f !== 'description'} className="mt-1 w-full rounded-lg border px-3 py-2" />
-            )}
-          </div>
-        ))}
-        <div className="flex gap-4">
-          <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required className="rounded-lg border px-3 py-2" />
-          <input type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} className="rounded-lg border px-3 py-2" />
-          <input type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} className="rounded-lg border px-3 py-2" />
-          <input type="number" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} className="w-24 rounded-lg border px-3 py-2" />
+  // No organisation behind this account yet
+  if (!organisation) {
+    return shell(
+      <div className="card mx-auto max-w-xl text-center">
+        <h2>{isBank ? 'Register your blood bank first' : 'Register your organisation first'}</h2>
+        <p className="mt-2 text-sm text-dim">Camps belong to an organisation. Add yours, and an administrator will verify it.</p>
+        <div className="form-actions mt-5 justify-center">
+          <Link to={registerPath} className="btn btn-primary">{isBank ? 'Register your blood bank' : 'Register your organisation'}</Link>
+          <Link to={isBank ? '/blood-banks' : '/ngos'} className="btn btn-outline">What this involves</Link>
         </div>
-        <button type="button" onClick={getLocation} className="rounded-lg border px-4 py-2 text-sm">Use Location</button>
-        <button type="submit" disabled={!form.latitude} className="w-full rounded-lg bg-primary-600 py-2 text-white disabled:opacity-50">Create Camp</button>
-      </form>
+      </div>,
+    );
+  }
 
-      <div className="space-y-3">
-        {camps.map((c) => (
-          <div key={c.id} className="flex justify-between rounded-xl bg-white p-4 shadow-sm">
-            <div>
-              <p className="font-medium">{c.name}</p>
-              <p className="text-sm text-gray-600">{formatDate(c.date)} • {c.city}</p>
-            </div>
-            <StatusBadge status={c.status} />
-          </div>
-        ))}
-      </div>
-    </DashboardLayout>
+  return shell(
+    <div className="split">
+      <section className="stack">
+        {organisation.verificationStatus !== 'VERIFIED' && (
+          <Alert tone={organisation.verificationStatus === 'REJECTED' ? 'danger' : 'warning'} title={organisation.verificationStatus === 'REJECTED' ? 'Your organisation was not verified' : 'Waiting for verification'}>
+            You can submit camps already. They go public once your organisation is verified and the camp is approved.
+          </Alert>
+        )}
+        <h2 className="text-lg">Your camps</h2>
+        {camps.length ? (
+          <ul className="flex flex-col gap-2.5">
+            {camps.map((c) => (
+              <li key={c.id} className="card !p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link to={`/camps/${c.id}`} className="font-bold hover:underline">{c.name}</Link>
+                    <p className="text-sm text-dim">{formatDate(c.date)} · {c.startTime}–{c.endTime} · {c.city}</p>
+                  </div>
+                  <StatusBadge status={c.status} />
+                </div>
+                <p className="mt-2 text-xs text-faint">{STATUS_HELP[c.status] || ''}</p>
+                <p className="mt-1 text-sm"><strong>{c.registeredCount}</strong> of {c.capacity} places taken</p>
+                <div className="mt-2"><CheckInCode code={c.qrCode} /></div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="No camps yet" description="Submit your first camp using the form." />
+        )}
+      </section>
+
+      <form onSubmit={create} className="card form">
+        <h2 className="card-title">Submit a camp</h2>
+        {message && <Alert tone={message.tone}>{message.text}</Alert>}
+        <Field label="Camp name" required><input className="input" value={form.name} onChange={set('name')} required /></Field>
+        <Field label="Date" required><input className="input" type="date" value={form.date} onChange={set('date')} required /></Field>
+        <div className="form-row">
+          <Field label="From"><input className="input" type="time" value={form.startTime} onChange={set('startTime')} /></Field>
+          <Field label="To"><input className="input" type="time" value={form.endTime} onChange={set('endTime')} /></Field>
+        </div>
+        <Field label="Address" required><input className="input" value={form.address} onChange={set('address')} required autoComplete="street-address" /></Field>
+        <div className="form-row">
+          <Field label="City" required><input className="input" value={form.city} onChange={set('city')} required /></Field>
+          <Field label="State" required><input className="input" value={form.state} onChange={set('state')} required /></Field>
+        </div>
+        <div>
+          <LocationPicker value={place} onChange={setPlace} label="Map position" />
+          <p className="hint mt-1">Use my location if you are at the venue. Otherwise choose the nearest city; donors still see the address you typed.</p>
+        </div>
+        <Field label="Expected donors (capacity)"><input className="input" type="number" min="1" value={form.capacity} onChange={set('capacity')} /></Field>
+        <Field label="Description"><textarea className="input" rows={2} value={form.description} onChange={set('description')} /></Field>
+        <p className="hint">A camp cannot be edited after you submit it, so check the details first.</p>
+        <div className="form-actions">
+          <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Submitting…' : 'Submit camp'}</button>
+        </div>
+      </form>
+    </div>,
   );
 }

@@ -4,25 +4,11 @@ import { X, Bell, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 
 const ToastContext = createContext(null);
 
-const ICONS = {
-  emergency: AlertTriangle,
-  success: CheckCircle2,
-  info: Info,
-  notification: Bell,
-};
-
-const COLORS = {
-  emergency: 'border-red-500 bg-red-50',
-  success: 'border-green-500 bg-green-50',
-  info: 'border-blue-500 bg-blue-50',
-  notification: 'border-primary-500 bg-primary-50',
-};
-
-const ICON_COLORS = {
-  emergency: 'text-red-600',
-  success: 'text-green-600',
-  info: 'text-blue-600',
-  notification: 'text-primary-600',
+const STYLES = {
+  emergency: { icon: AlertTriangle, box: 'border-coral-deep bg-[#fdecef]', tint: 'text-coral-deep' },
+  success: { icon: CheckCircle2, box: 'border-mint-deep bg-[#e9f7f3]', tint: 'text-mint-deep' },
+  info: { icon: Info, box: 'border-[#245c8f] bg-[#eaf3fb]', tint: 'text-[#245c8f]' },
+  notification: { icon: Bell, box: 'border-coral bg-paper', tint: 'text-coral-deep' },
 };
 
 let toastId = 0;
@@ -42,27 +28,21 @@ export function ToastProvider({ children }) {
   const addToast = useCallback(({ title, body, type = 'notification', duration = 6000, link }) => {
     const id = ++toastId;
     setToasts((prev) => [...prev.slice(-4), { id, title, body, type, link }]);
-
     if (duration > 0) {
-      const timer = setTimeout(() => removeToast(id), duration);
-      timersRef.current.set(id, timer);
+      timersRef.current.set(id, setTimeout(() => removeToast(id), duration));
     }
-
     return id;
   }, [removeToast]);
 
-  // Clean up timers on unmount
   useEffect(() => {
-    return () => {
-      timersRef.current.forEach((timer) => clearTimeout(timer));
-    };
+    const timers = timersRef.current;
+    return () => timers.forEach((timer) => clearTimeout(timer));
   }, []);
 
   return (
     <ToastContext.Provider value={{ addToast, removeToast }}>
       {children}
-      {/* Toast container — fixed at top right */}
-      <div className="fixed right-4 top-4 z-[9999] flex flex-col gap-3 pointer-events-none" style={{ maxWidth: '400px' }}>
+      <div className="pointer-events-none fixed right-4 top-4 z-[9999] flex max-w-sm flex-col gap-3" aria-live="polite">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onClose={() => removeToast(toast.id)} />
         ))}
@@ -73,32 +53,25 @@ export function ToastProvider({ children }) {
 
 function ToastItem({ toast, onClose }) {
   const navigate = useNavigate();
-  const Icon = ICONS[toast.type] || Bell;
-  const colorClass = COLORS[toast.type] || COLORS.notification;
-  const iconColor = ICON_COLORS[toast.type] || ICON_COLORS.notification;
+  const { icon: Icon, box, tint } = STYLES[toast.type] || STYLES.notification;
 
   return (
-    <div
-      className={`pointer-events-auto flex items-start gap-3 rounded-xl border-l-4 p-4 shadow-lg backdrop-blur-sm animate-slide-in-right ${colorClass}`}
-      role="alert"
-      style={{
-        animation: 'slideInRight 0.3s ease-out',
-      }}
-    >
-      <Icon className={`h-5 w-5 mt-0.5 flex-shrink-0 ${iconColor}`} />
-      <div className="flex-1 min-w-0">
-        <p className="font-semibold text-gray-900 text-sm">{toast.title}</p>
-        {toast.body && <p className="mt-0.5 text-xs text-gray-600 line-clamp-2">{toast.body}</p>}
+    <div className={`animate-slide-in-right pointer-events-auto flex items-start gap-3 rounded-2xl border-l-4 p-4 shadow-[var(--shadow-pop)] ${box}`} role="alert">
+      <Icon className={`mt-0.5 h-5 w-5 flex-shrink-0 ${tint}`} />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold">{toast.title}</p>
+        {toast.body && <p className="mt-0.5 line-clamp-2 text-xs text-dim">{toast.body}</p>}
         {toast.link && (
           <button
+            type="button"
             onClick={() => { navigate(toast.link); onClose(); }}
-            className="mt-1.5 text-xs font-medium text-primary-600 hover:text-primary-700 hover:underline"
+            className="mt-1.5 text-xs font-bold text-coral-deep hover:underline"
           >
-            View Details →
+            View details →
           </button>
         )}
       </div>
-      <button onClick={onClose} className="flex-shrink-0 p-0.5 text-gray-400 hover:text-gray-600 transition-colors">
+      <button type="button" onClick={onClose} aria-label="Dismiss" className="flex-shrink-0 p-0.5 text-faint hover:text-ink">
         <X className="h-4 w-4" />
       </button>
     </div>

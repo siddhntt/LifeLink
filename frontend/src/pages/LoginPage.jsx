@@ -1,17 +1,41 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Droplet, Mail, Lock, Eye, EyeOff } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import PageShell from '../layouts/PageShell';
 import { authAPI } from '../services/endpoints';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { REGISTER_ROLES, ROLE_HOME, registerPath, roleOption } from '../config/navigation';
+import { ROLE_LABELS } from '../utils/constants';
+import { Alert, ChipChoice, Field } from '../components/ui';
+import PasswordField from '../components/PasswordField';
+
+// Which kind of account a page belongs to, so a link such as "sign in to raise a request" opens
+// the right option.
+function roleFromPath(pathname = '') {
+  if (pathname.startsWith('/donor')) return 'DONOR';
+  if (pathname.startsWith('/hospital')) return 'HOSPITAL';
+  if (pathname.startsWith('/blood-bank')) return 'BLOOD_BANK';
+  if (pathname.startsWith('/camps/manage') || pathname.startsWith('/camps/ngo-register')) return 'CAMP_ORGANIZER';
+  return null;
+}
 
 export default function LoginPage() {
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const from = location.state?.from;
+  const asked = params.get('role');
+
+  const [role, setRole] = useState(
+    REGISTER_ROLES.some((r) => r.value === asked) ? asked : roleFromPath(from?.pathname) || 'DONOR',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { login } = useAuth();
+  const { addToast } = useToast();
   const navigate = useNavigate();
+  const option = roleOption(role);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -19,110 +43,59 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const { data } = await authAPI.emailLogin({ email: email.trim().toLowerCase(), password });
-      login(data.data.token, data.data.user);
-      navigate(data.data.user.redirectTo || '/');
+      const { token, user } = data.data;
+      login(token, user);
+
+      // The password decides which account this is. If it differs from the option chosen, say so.
+      if (user.role !== role && user.role !== 'ADMIN') {
+        addToast({
+          title: `Signed in as ${ROLE_LABELS[user.role] || user.role}`,
+          body: `That account is a ${(ROLE_LABELS[user.role] || user.role).toLowerCase()} account, not the ${option.noun} option you chose.`,
+          type: 'info',
+        });
+      }
+      // Return to the page the person was trying to reach, otherwise to their own dashboard.
+      const back = from?.pathname ? `${from.pathname}${from.search || ''}` : null;
+      navigate(back || user.redirectTo || ROLE_HOME[user.role] || '/', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed. Please check your credentials.');
+      setError(err.response?.data?.message || 'Login failed. Please check your details and try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-red-50 via-white to-pink-50 px-4">
-      <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="mb-8 text-center">
-          <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-red-600 shadow-lg shadow-red-200">
-            <Droplet className="h-8 w-8 text-white" />
+    <PageShell title="Welcome back" subtitle={`Sign in to LifeLink. ${option.signIn}`} crumbs={[{ label: 'Account' }]}>
+      <div className="split">
+        <form className="card form" onSubmit={handleSubmit}>
+          <div>
+            <span className="field-label">I am a</span>
+            <ChipChoice label="Account type" options={REGISTER_ROLES} value={role} onChange={setRole} />
           </div>
-          <h1 className="mt-4 text-2xl font-bold text-gray-900">Welcome back to LifeLink</h1>
-          <p className="mt-1 text-sm text-gray-500">Sign in to your account to continue</p>
-        </div>
+          {from?.pathname && <Alert tone="info">Please sign in to continue.</Alert>}
+          {error && <Alert tone="danger">{error}</Alert>}
+          <Field label="Email address" required>
+            <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required />
+          </Field>
+          <PasswordField id="password" label="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="Your password" />
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Signing in…' : `Sign in as ${option.noun}`}</button>
+          </div>
+        </form>
 
-        {/* Form */}
-        <div className="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-gray-100">
-          {error && (
-            <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-                Email address
-              </label>
-              <div className="relative mt-1">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  required
-                  autoComplete="email"
-                  className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-4 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-                Password
-              </label>
-              <div className="relative mt-1">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  required
-                  autoComplete="current-password"
-                  className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-10 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-red-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              {loading ? (
-                <span className="flex items-center justify-center gap-2">
-                  <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                  </svg>
-                  Signing in...
-                </span>
-              ) : 'Sign In'}
-            </button>
-          </form>
-
-          <p className="mt-6 text-center text-sm text-gray-500">
-            Don&apos;t have an account?{' '}
-            <Link to="/register" className="font-semibold text-red-600 hover:text-red-700">
-              Create account
-            </Link>
-          </p>
-        </div>
-
-        <p className="mt-6 text-center text-xs text-gray-400">
-          LifeLink — Smart Blood Donation & Emergency Response Platform
-        </p>
+        <aside className="stack">
+          <div className="card">
+            <h2 className="card-title">After you sign in</h2>
+            <ul className="checklist">{option.after.map((item) => <li key={item}>{item}</li>)}</ul>
+          </div>
+          <div className="card">
+            <h2 className="card-title">New {option.noun}?</h2>
+            <p className="mt-2 text-sm text-dim">{option.blurb}</p>
+            <Link to={registerPath(role)} className="btn btn-primary btn-block mt-4">Register as {option.noun}</Link>
+            {option.info && <Link to={option.info} className="inline-link mt-3">What this involves →</Link>}
+          </div>
+        </aside>
       </div>
-    </div>
+    </PageShell>
   );
 }

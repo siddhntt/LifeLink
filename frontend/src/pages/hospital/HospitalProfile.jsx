@@ -1,16 +1,32 @@
 import { useEffect, useState } from 'react';
+import PageShell from '../../layouts/PageShell';
 import { hospitalAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import StatusBadge from '../../components/StatusBadge';
+import LoadingSpinner, { LoadError } from '../../components/LoadingSpinner';
+import { Alert, Field } from '../../components/ui';
+
+const FIELDS = [
+  ['name', 'Hospital name'],
+  ['address', 'Address'],
+  ['city', 'City'],
+  ['state', 'State'],
+  ['contactPhone', 'Contact phone'],
+  ['contactEmail', 'Contact email'],
+  ['representativeName', 'Authorised representative'],
+];
 
 export default function HospitalProfile() {
   const [form, setForm] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(null);
 
   useEffect(() => {
-    hospitalAPI.getProfile().then(({ data }) => setForm(data.data)).finally(() => setLoading(false));
+    hospitalAPI.getProfile()
+      .then(({ data }) => setForm(data.data))
+      .catch(setLoadError)
+      .finally(() => setLoading(false));
   }, []);
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
@@ -18,33 +34,50 @@ export default function HospitalProfile() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
+    setMessage(null);
     try {
       await hospitalAPI.updateProfile(form);
-      setMessage('Profile updated');
+      setMessage({ tone: 'success', text: 'Profile updated.' });
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Update failed');
+      setMessage({ tone: 'danger', text: err.response?.data?.message || 'Update failed. Please check your details.' });
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
+  const shell = (children) => (
+    <PageShell
+      title="Hospital profile"
+      subtitle="The details donors and administrators see."
+      crumbs={[{ label: 'Hospital', to: '/hospital/dashboard' }]}
+      narrow
+      actions={form.verificationStatus && <StatusBadge status={form.verificationStatus} />}
+    >
+      {children}
+    </PageShell>
+  );
 
-  return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Hospital Profile</h1>
-      <form onSubmit={handleSubmit} className="max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-sm">
-        {message && <p className="text-sm text-primary-600">{message}</p>}
-        {['name', 'address', 'city', 'state', 'contactPhone', 'contactEmail', 'representativeName'].map((f) => (
-          <div key={f}>
-            <label className="block text-sm font-medium capitalize">{f.replace(/([A-Z])/g, ' $1')}</label>
-            <input name={f} value={form[f] || ''} onChange={handleChange} className="mt-1 w-full rounded-lg border px-3 py-2" />
-          </div>
-        ))}
-        <button type="submit" disabled={saving} className="rounded-lg bg-primary-600 px-4 py-2 text-white disabled:opacity-50">
-          {saving ? 'Saving...' : 'Save Profile'}
-        </button>
-      </form>
-    </DashboardLayout>
+  if (loading) return shell(<LoadingSpinner />);
+  if (loadError) {
+    return shell(
+      <LoadError
+        error={loadError}
+        setup={{ title: 'Register your hospital', text: 'You do not have a hospital profile yet.', to: '/hospital/register', label: 'Register your hospital' }}
+      />,
+    );
+  }
+
+  return shell(
+    <form onSubmit={handleSubmit} className="card form">
+      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      {FIELDS.map(([name, label]) => (
+        <Field key={name} label={label}>
+          <input className="input" name={name} value={form[name] || ''} onChange={handleChange} />
+        </Field>
+      ))}
+      <div className="form-actions">
+        <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Saving…' : 'Save profile'}</button>
+      </div>
+    </form>,
   );
 }

@@ -1,16 +1,13 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Droplet, Mail, Lock, Eye, EyeOff, User, Briefcase } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import PageShell from '../layouts/PageShell';
 import { authAPI } from '../services/endpoints';
 import { useAuth } from '../context/AuthContext';
+import { REGISTER_ROLES, ROLE_HOME } from '../config/navigation';
+import { Alert, ChipChoice, Field } from '../components/ui';
+import PasswordField from '../components/PasswordField';
 
-const ROLES = [
-  { value: 'DONOR', label: 'Blood Donor' },
-  { value: 'HOSPITAL', label: 'Hospital' },
-  { value: 'BLOOD_BANK', label: 'Blood Bank' },
-  { value: 'CAMP_ORGANIZER', label: 'NGO / Camp Organizer' },
-];
-
+// Where each kind of account finishes setting itself up.
 const PROFILE_ROUTES = {
   DONOR: '/donor/profile',
   HOSPITAL: '/hospital/register',
@@ -18,22 +15,38 @@ const PROFILE_ROUTES = {
   CAMP_ORGANIZER: '/camps/ngo-register',
 };
 
+const NEXT_STEPS = {
+  DONOR: ['Complete your donor profile', 'LifeLink checks your eligibility for you', 'You are alerted when a hospital near you needs a compatible group'],
+  HOSPITAL: ['Add your hospital details and location', 'An administrator verifies your hospital', 'Then you can raise emergency requests and watch donors respond'],
+  BLOOD_BANK: ['Add your blood bank details and location', 'An administrator verifies it', 'Then you can publish stock and manage appointments'],
+  CAMP_ORGANIZER: ['Add your organisation details', 'An administrator verifies it', 'Then you can list camps; each camp is approved before it is public'],
+};
+
+// What to have to hand, so nobody is stopped halfway through the next form.
+const READY = {
+  DONOR: ['Your blood group, date of birth and weight', 'The date of your last donation, if any', 'Your location (your browser will ask)'],
+  HOSPITAL: ['Hospital name, address and phone number', 'The name of your authorised representative', 'Registration or licence number, if you have one', 'Your location (your browser will ask)'],
+  BLOOD_BANK: ['Blood bank name, address and phone number', 'Registration or licence number, if you have one', 'Your location: register while you are at the blood bank', 'Your stock by blood group, with expiry dates'],
+  CAMP_ORGANIZER: ['Organisation name and your representative’s name', 'Phone number and address', 'Registration number, if you have one', 'Details of your first camp: date, hours, venue, expected donors'],
+};
+
 export default function RegisterPage() {
+  const [params] = useSearchParams();
+  const asked = params.get('role');
   const [form, setForm] = useState({
     fullName: '',
     email: '',
     password: '',
     confirmPassword: '',
-    role: 'DONOR',
+    role: REGISTER_ROLES.some((r) => r.value === asked) ? asked : 'DONOR',
   });
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { login } = useAuth();
   const navigate = useNavigate();
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const role = REGISTER_ROLES.find((r) => r.value === form.role);
 
   const validate = () => {
     if (form.fullName.trim().length < 2) return 'Full name must be at least 2 characters.';
@@ -46,7 +59,10 @@ export default function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const validationError = validate();
-    if (validationError) { setError(validationError); return; }
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     setError('');
     setLoading(true);
     try {
@@ -58,7 +74,7 @@ export default function RegisterPage() {
         role: form.role,
       });
       login(data.data.token, data.data.user);
-      navigate(data.data.isNewUser ? PROFILE_ROUTES[form.role] : data.data.user.redirectTo);
+      navigate(data.data.isNewUser ? PROFILE_ROUTES[form.role] : data.data.user.redirectTo || ROLE_HOME[form.role], { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Registration failed. Please try again.');
     } finally {
@@ -67,157 +83,65 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-red-50 via-white to-pink-50 px-4 py-8">
-      <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="mb-8 text-center">
-          <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-red-600 shadow-lg shadow-red-200">
-            <Droplet className="h-8 w-8 text-white" />
+    <PageShell title="Join LifeLink" subtitle="Create your account. It is free." crumbs={[{ label: 'Account' }]}>
+      <div className="split">
+        <form className="card form" onSubmit={handleSubmit} noValidate>
+          <div>
+            <span className="field-label">I am a</span>
+            <ChipChoice label="Account type" options={REGISTER_ROLES} value={form.role} onChange={(value) => setForm((f) => ({ ...f, role: value }))} />
+            <p className="hint mt-2">{role.blurb}</p>
           </div>
-          <h1 className="mt-4 text-2xl font-bold text-gray-900">Join LifeLink</h1>
-          <p className="mt-1 text-sm text-gray-500">Create your account to save lives</p>
-        </div>
+          {error && <Alert tone="danger">{error}</Alert>}
+          <Field label={form.role === 'DONOR' ? 'Full name' : 'Your name'} required>
+            <input className="input" value={form.fullName} onChange={set('fullName')} placeholder="Your full name" autoComplete="name" />
+          </Field>
+          <Field label="Email address" required>
+            <input className="input" type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" />
+          </Field>
+          <div className="form-row">
+            <PasswordField
+              id="reg-password"
+              label="Password"
+              value={form.password}
+              onChange={set('password')}
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              error={form.password.length > 0 && form.password.length < 8 ? 'Use at least 8 characters.' : ''}
+            />
+            <PasswordField
+              id="reg-confirm"
+              label="Confirm password"
+              value={form.confirmPassword}
+              onChange={set('confirmPassword')}
+              autoComplete="new-password"
+              placeholder="Repeat your password"
+              error={form.confirmPassword.length > 0 && form.password !== form.confirmPassword ? 'Passwords do not match.' : ''}
+            />
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Creating account…' : 'Create account'}</button>
+          </div>
+        </form>
 
-        {/* Form */}
-        <div className="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-gray-100">
-          {error && (
-            <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Full Name */}
-            <div>
-              <label htmlFor="fullName" className="block text-sm font-medium text-gray-700">Full Name</label>
-              <div className="relative mt-1">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  id="fullName"
-                  type="text"
-                  value={form.fullName}
-                  onChange={set('fullName')}
-                  placeholder="Your full name"
-                  required
-                  autoComplete="name"
-                  className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-4 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
-                />
-              </div>
-            </div>
-
-            {/* Email */}
-            <div>
-              <label htmlFor="reg-email" className="block text-sm font-medium text-gray-700">Email address</label>
-              <div className="relative mt-1">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  id="reg-email"
-                  type="email"
-                  value={form.email}
-                  onChange={set('email')}
-                  placeholder="you@example.com"
-                  required
-                  autoComplete="email"
-                  className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-4 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
-                />
-              </div>
-            </div>
-
-            {/* Role */}
-            <div>
-              <label htmlFor="role" className="block text-sm font-medium text-gray-700">I am a</label>
-              <div className="relative mt-1">
-                <Briefcase className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <select
-                  id="role"
-                  value={form.role}
-                  onChange={set('role')}
-                  className="w-full appearance-none rounded-lg border border-gray-300 py-2.5 pl-10 pr-4 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100 bg-white"
-                >
-                  {ROLES.map((r) => (
-                    <option key={r.value} value={r.value}>{r.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Password */}
-            <div>
-              <label htmlFor="reg-password" className="block text-sm font-medium text-gray-700">Password</label>
-              <div className="relative mt-1">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  id="reg-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={set('password')}
-                  placeholder="Min. 8 characters"
-                  required
-                  autoComplete="new-password"
-                  className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-10 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
-                />
-                <button type="button" onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              {form.password.length > 0 && form.password.length < 8 && (
-                <p className="mt-1 text-xs text-red-500">Password must be at least 8 characters</p>
-              )}
-            </div>
-
-            {/* Confirm Password */}
-            <div>
-              <label htmlFor="confirm-password" className="block text-sm font-medium text-gray-700">Confirm Password</label>
-              <div className="relative mt-1">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  id="confirm-password"
-                  type={showConfirm ? 'text' : 'password'}
-                  value={form.confirmPassword}
-                  onChange={set('confirmPassword')}
-                  placeholder="Repeat your password"
-                  required
-                  autoComplete="new-password"
-                  className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-10 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
-                />
-                <button type="button" onClick={() => setShowConfirm(!showConfirm)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                  {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              {form.confirmPassword.length > 0 && form.password !== form.confirmPassword && (
-                <p className="mt-1 text-xs text-red-500">Passwords do not match</p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-red-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              {loading ? (
-                <span className="flex items-center justify-center gap-2">
-                  <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                  </svg>
-                  Creating account...
-                </span>
-              ) : 'Create Account'}
-            </button>
-          </form>
-
-          <p className="mt-6 text-center text-sm text-gray-500">
-            Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-red-600 hover:text-red-700">Sign in</Link>
-          </p>
-        </div>
-
-        <p className="mt-6 text-center text-xs text-gray-400">
-          LifeLink — Smart Blood Donation & Emergency Response Platform
-        </p>
+        <aside className="stack">
+          <div className="card">
+            <h2 className="card-title">Have these ready</h2>
+            <ul className="checklist">
+              {READY[form.role].map((item) => <li key={item}>{item}</li>)}
+            </ul>
+            {role.info && <Link to={role.info} className="inline-link mt-3">Read what this involves →</Link>}
+          </div>
+          <div className="card">
+            <h2 className="card-title">What happens next</h2>
+            <ul className="checklist">
+              {NEXT_STEPS[form.role].map((step) => <li key={step}>{step}</li>)}
+            </ul>
+            <p className="mt-4 text-sm text-dim">
+              Already registered? <Link to="/login" className="inline-link">Sign in</Link>
+            </p>
+          </div>
+        </aside>
       </div>
-    </div>
+    </PageShell>
   );
 }

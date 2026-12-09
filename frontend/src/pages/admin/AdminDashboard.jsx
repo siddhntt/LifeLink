@@ -1,73 +1,65 @@
-import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import PageShell from '../../layouts/PageShell';
+import { useApi } from '../../hooks/useApi';
 import { adminAPI } from '../../services/endpoints';
-import DashboardLayout from '../../layouts/DashboardLayout';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import LoadingSpinner, { LoadError } from '../../components/LoadingSpinner';
+import StatusBadge from '../../components/StatusBadge';
+import { Metric } from '../../components/ui';
 import { ROLE_LABELS } from '../../utils/constants';
 
 export default function AdminDashboard() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    adminAPI.getDashboard()
-      .then(({ data: res }) => setData(res.data))
-      .catch((err) => setError(err.message || 'Failed to load dashboard'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <DashboardLayout><LoadingSpinner /></DashboardLayout>;
-  if (error) return <DashboardLayout><p className="text-red-500">{error}</p></DashboardLayout>;
-  if (!data) return <DashboardLayout><p>No data available.</p></DashboardLayout>;
+  const { data, error, loading, reload } = useApi(() => adminAPI.getDashboard(), []);
 
   return (
-    <DashboardLayout>
-      <h1 className="mb-6 text-2xl font-bold">Admin Dashboard</h1>
-      <p className="mb-4 text-sm text-gray-500">{data.demoNote}</p>
+    <PageShell title="Admin dashboard" subtitle="How the network is doing, and what needs a decision.">
+      {loading && <LoadingSpinner />}
+      {error && <LoadError error={error} onRetry={reload} />}
+      {data && (
+        <div className="stack">
+          {import.meta.env.DEV && data.demoNote && <p className="text-xs text-faint">{data.demoNote}</p>}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl bg-white p-6 shadow-sm text-center">
-          <p className="text-3xl font-bold text-primary-600">{data.activeEmergencies}</p>
-          <p className="text-sm text-gray-600">Active Emergencies</p>
-        </div>
-        <div className="rounded-xl bg-white p-6 shadow-sm text-center">
-          <p className="text-3xl font-bold text-yellow-600">{data.pendingVerifications}</p>
-          <p className="text-sm text-gray-600">Pending Verifications</p>
-        </div>
-        <div className="rounded-xl bg-white p-6 shadow-sm text-center">
-          <p className="text-3xl font-bold text-green-600">{data.fulfillmentRate}%</p>
-          <p className="text-sm text-gray-600">Fulfillment Rate</p>
-        </div>
-        <div className="rounded-xl bg-white p-6 shadow-sm text-center">
-          <p className="text-3xl font-bold">{data.donorStats?._count || 0}</p>
-          <p className="text-sm text-gray-600">Total Donors</p>
-        </div>
-      </div>
+          <div className="metric-grid">
+            <Metric value={data.activeEmergencies} label="Active emergencies" />
+            <Metric value={data.pendingVerifications} label="Pending verifications" />
+            <Metric value={`${data.fulfillmentRate}%`} label="Fulfilment rate" />
+            <Metric value={data.donorStats?._count || 0} label="Total donors" />
+          </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <h2 className="font-semibold">Users by Role</h2>
-          <ul className="mt-4 space-y-2">
-            {data.userCounts?.map((u) => (
-              <li key={u.role} className="flex justify-between text-sm">
-                <span>{ROLE_LABELS[u.role] || u.role}</span>
-                <span className="font-medium">{u._count}</span>
-              </li>
-            ))}
-          </ul>
+          {data.pendingVerifications > 0 && (
+            <div className="callout">
+              <p className="text-sm font-semibold">{data.pendingVerifications} {data.pendingVerifications === 1 ? 'item is' : 'items are'} waiting for review.</p>
+              <Link to="/admin/verification" className="btn btn-primary btn-sm">Open the queue</Link>
+            </div>
+          )}
+
+          <div className="grid-2">
+            <section className="card">
+              <h2 className="card-title">Users by role</h2>
+              <ul className="mt-3 flex flex-col gap-2">
+                {data.userCounts?.map((u) => (
+                  <li key={u.role} className="flex justify-between text-sm">
+                    <span>{ROLE_LABELS[u.role] || u.role}</span>
+                    <strong>{u._count}</strong>
+                  </li>
+                ))}
+              </ul>
+              <Link to="/admin/users" className="inline-link mt-4">Manage users →</Link>
+            </section>
+            <section className="card">
+              <h2 className="card-title">Recent emergencies</h2>
+              <ul className="mt-3 flex flex-col gap-2">
+                {data.recentEmergencies?.length ? data.recentEmergencies.map((e) => (
+                  <li key={e.id} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate">{e.hospital?.name}</span>
+                    <StatusBadge status={e.status} />
+                  </li>
+                )) : <li className="text-sm text-faint">None yet.</li>}
+              </ul>
+              <Link to="/admin/flagged" className="inline-link mt-4">Flagged requests →</Link>
+            </section>
+          </div>
         </div>
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <h2 className="font-semibold">Recent Emergencies</h2>
-          <ul className="mt-4 space-y-2 text-sm">
-            {data.recentEmergencies?.map((e) => (
-              <li key={e.id} className="flex justify-between">
-                <span>{e.hospital?.name}</span>
-                <span className="text-gray-500">{e.status}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </DashboardLayout>
+      )}
+    </PageShell>
   );
 }

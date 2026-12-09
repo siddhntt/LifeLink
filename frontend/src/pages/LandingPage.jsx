@@ -1,310 +1,213 @@
-import { Link } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
-import { Droplet, Heart, Shield, Zap, Users, Building2, MapPin, Clock, Radio, ChevronRight, ArrowRight, Activity } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Calendar, Droplet, MapPin, Radio } from 'lucide-react';
+import PageShell from '../layouts/PageShell';
+import { useAuth } from '../context/AuthContext';
+import { campAPI } from '../services/endpoints';
+import { primaryCta, registerPath } from '../config/navigation';
+import { cityByKey } from '../config/places';
+import { formatDate } from '../utils/constants';
+import { GroupChips } from '../components/ui';
+import LocationPicker from '../components/LocationPicker';
+import EligibilityCheck from '../components/EligibilityCheck';
+import { EmptyState } from '../components/LoadingSpinner';
 
-function AnimatedCounter({ target, suffix = '', duration = 2000 }) {
-  const [count, setCount] = useState(0);
-  const ref = useRef(null);
-  const hasAnimated = useRef(false);
+const FACTS = [
+  { value: '8', label: 'Blood groups supported', blob: '#ffb3ad' },
+  { value: '5 → 50 km', label: 'Donor search widens in four steps', blob: '#a6e7d7' },
+  { value: '90 / 120', label: 'Days between donations, men / women', blob: '#ffd2b8' },
+  { value: 'Free', label: 'To search, register and donate', blob: '#d6c8ff' },
+];
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !hasAnimated.current) {
-          hasAnimated.current = true;
-          const startTime = Date.now();
-          const animate = () => {
-            const elapsed = Date.now() - startTime;
-            const progress = Math.min(elapsed / duration, 1);
-            const eased = 1 - Math.pow(1 - progress, 3);
-            setCount(Math.round(target * eased));
-            if (progress < 1) requestAnimationFrame(animate);
-          };
-          animate();
-        }
-      },
-      { threshold: 0.3 }
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [target, duration]);
+const STEPS = [
+  { art: 'icon-location.svg', title: 'A hospital raises the need', text: 'A verified hospital gives the blood group, the units and when they are needed. Only verified hospitals can do this, so donors are not alerted by strangers.' },
+  { art: 'icon-stock.svg', title: 'Nearby stock is shown', text: 'The hospital instantly sees blood banks nearby that list that group, with a phone number to confirm before anyone travels.' },
+  { art: 'icon-donors.svg', title: 'Eligible donors are alerted', text: 'Donors who are eligible, available and close by get an alert. If too few accept, the search widens from 5 km to 10, 20 and 50 km.' },
+];
 
-  return <span ref={ref}>{count}{suffix}</span>;
-}
-
-function WorkflowStep({ number, title, description, icon: Icon, isLast }) {
-  return (
-    <div className="relative flex gap-4">
-      <div className="flex flex-col items-center">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-600 text-sm font-bold text-white shadow-lg shadow-red-500/20">
-          {number}
-        </div>
-        {!isLast && <div className="mt-2 h-full w-0.5 bg-gradient-to-b from-red-200 to-transparent" />}
-      </div>
-      <div className="pb-8">
-        <div className="flex items-center gap-2">
-          <Icon className="h-5 w-5 text-red-500" />
-          <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-        </div>
-        <p className="mt-1 text-sm text-gray-600 leading-relaxed">{description}</p>
-      </div>
-    </div>
-  );
-}
+const ORGS = [
+  { role: 'HOSPITAL', title: 'Hospital', text: 'Raise emergency requests and watch donors respond.', art: 'icon-location.svg', bg: 'linear-gradient(120deg,#f1ecff,#ddd2ff)' },
+  { role: 'BLOOD_BANK', title: 'Blood bank', text: 'Publish your stock, take appointments and record donations.', art: 'card-bank.svg', bg: 'linear-gradient(120deg,#fff0e4,#ffdccb)', info: '/blood-banks' },
+  { role: 'CAMP_ORGANIZER', title: 'NGO or camp organiser', text: 'List a donation camp, take registrations and check donors in.', art: 'card-camp.svg', bg: 'linear-gradient(120deg,#e7f7f0,#cdeee2)', info: '/ngos' },
+];
 
 export default function LandingPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const cta = primaryCta(user);
+  const [group, setGroup] = useState('');
+  const [place, setPlace] = useState(cityByKey('raipur'));
+  const [problem, setProblem] = useState('');
+  const [camps, setCamps] = useState(null);
+
+  useEffect(() => {
+    campAPI.list().then(({ data }) => setCamps(data.data.slice(0, 3))).catch(() => setCamps([]));
+  }, []);
+
+  const go = (path) => {
+    if (!group) {
+      setProblem('Pick a blood group first.');
+      return;
+    }
+    setProblem('');
+    navigate(`${path}?group=${group}&city=${place.key}`, { state: { place } });
+  };
+
   return (
-    <div className="min-h-screen bg-white">
-      {/* Navigation */}
-      <header className="fixed top-0 z-50 w-full border-b border-gray-200/80 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-red-500 to-red-600 shadow-lg shadow-red-500/20">
-              <Droplet className="h-5 w-5 text-white" />
-            </div>
-            <span className="text-xl font-bold text-gray-900">LifeLink</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link to="/nearby" className="hidden rounded-lg px-3 py-2 text-sm font-medium text-gray-500 hover:text-gray-900 transition-colors sm:block">
-              Nearby
-            </Link>
-            <Link to="/camps" className="hidden rounded-lg px-3 py-2 text-sm font-medium text-gray-500 hover:text-gray-900 transition-colors sm:block">
-              Camps
-            </Link>
-            <Link to="/login" className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors">
-              Login
-            </Link>
-            <Link
-              to="/register"
-              className="rounded-lg bg-gradient-to-r from-red-500 to-red-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-red-500/20 hover:shadow-red-500/30 transition-all"
-            >
-              Get Started
-            </Link>
-          </div>
-        </div>
-      </header>
+    <PageShell bare>
+      <div className="home-bg" aria-hidden="true"><img src="/illustrations/home-bg.jpg" alt="" /></div>
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden px-4 pb-20 pt-32 sm:px-6">
-        {/* Background effects */}
-        <div className="absolute inset-0 overflow-hidden">
-          <div className="absolute -top-40 left-1/2 h-[500px] w-[800px] -translate-x-1/2 rounded-full bg-red-100/60 blur-[120px]" />
-          <div className="absolute bottom-0 right-0 h-[300px] w-[400px] rounded-full bg-orange-100/50 blur-[80px]" />
-          <div className="absolute top-20 left-0 h-[200px] w-[300px] rounded-full bg-pink-100/40 blur-[80px]" />
-        </div>
-
-        <div className="relative mx-auto max-w-5xl text-center">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 py-1.5 text-sm text-red-600 font-medium">
-            <Activity className="h-4 w-4" />
-            Real-time Emergency Donor Coordination
-          </div>
-          <h1 className="text-4xl font-bold tracking-tight text-gray-900 sm:text-6xl lg:text-7xl">
-            Smart Blood Donation
-            <span className="mt-2 block bg-gradient-to-r from-red-500 via-red-600 to-orange-500 bg-clip-text text-transparent">
-              & Emergency Response
-            </span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-gray-500 leading-relaxed">
-            LifeLink connects hospitals with eligible donors in real time during emergencies —
-            using intelligent filtering, smart prioritization, and automatic radius expansion
-            to save lives when every second counts.
+      <section className="hero">
+        <div className="hero-copy">
+          <div className="hero-badge"><Radio className="h-4 w-4" /> Emergency blood coordination</div>
+          <h1>Give blood.<br /><span className="hero-hl">Save lives.</span></h1>
+          <p>
+            Check blood bank stock near you, find a donation camp, or register to be alerted when a hospital close by needs your blood group.
           </p>
-          <div className="mt-10 flex flex-wrap justify-center gap-4">
-            <Link
-              to="/register"
-              className="group flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-500 to-red-600 px-8 py-3.5 font-semibold text-white shadow-xl shadow-red-500/20 hover:shadow-red-500/30 transition-all"
-            >
-              Become a Donor <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
-            <Link
-              to="/register"
-              className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-8 py-3.5 font-semibold text-gray-700 hover:bg-gray-50 hover:border-gray-400 transition-all shadow-sm"
-            >
-              Register Hospital
-            </Link>
+          <div className="mt-6 flex flex-wrap items-center gap-4">
+            <Link to={cta.to} className="btn btn-ink">{cta.label}</Link>
+            <Link to="/emergency" className="inline-link underline underline-offset-4">Need blood now <ArrowRight className="h-4 w-4" /></Link>
           </div>
+          <div className="hero-note">Free to use · No sign-up to search stock</div>
+        </div>
+
+        <div className="find-card" aria-labelledby="find-title">
+          <div className="find-drop"><Droplet className="h-5 w-5 fill-white" aria-hidden="true" /></div>
+          <h2 id="find-title" className="mt-2.5 text-center text-xl">Find blood fast.</h2>
+          <p className="mt-1 text-center text-sm text-dim">Select the blood group you need.</p>
+          <div className="mt-4"><GroupChips value={group} onChange={setGroup} /></div>
+          <div className="mt-4"><LocationPicker value={place} onChange={setPlace} label="Your location" /></div>
+          {problem && <p className="mt-2 text-sm font-semibold text-coral-deep" role="alert">{problem}</p>}
+          <div className="mt-4 grid grid-cols-[1fr_1.35fr] gap-2.5">
+            <button type="button" className="btn btn-outline" onClick={() => go('/blood-search')}>Directory</button>
+            <button type="button" className="btn btn-primary" onClick={() => go('/emergency')}>Check stock</button>
+          </div>
+          <p className="mt-3 text-center text-xs text-faint">
+            {!user && <>Or <Link to={registerPath('DONOR')} className="font-bold text-coral-deep">register to donate</Link></>}
+            {user?.role === 'DONOR' && <>Welcome back · <Link to={cta.to} className="font-bold text-coral-deep">open your dashboard</Link></>}
+            {user && user.role !== 'DONOR' && <>Signed in as {user.fullName || user.email}</>}
+          </p>
         </div>
       </section>
 
-      {/* Emergency Workflow */}
-      <section className="border-t border-gray-100 bg-gray-50/80 px-4 py-20 sm:px-6">
-        <div className="mx-auto max-w-7xl">
-          <div className="text-center">
-            <h2 className="text-3xl font-bold text-gray-900 sm:text-4xl">Emergency Workflow</h2>
-            <p className="mt-3 text-gray-500">How LifeLink handles a blood emergency from start to fulfillment</p>
-          </div>
-
-          <div className="mt-14 grid gap-12 lg:grid-cols-2">
-            <div className="space-y-1">
-              {[
-                { icon: Building2, title: 'Hospital Creates Request', description: 'A verified hospital raises an emergency blood request specifying blood group, units needed, and urgency level.' },
-                { icon: Zap, title: 'Smart Donor Filtering', description: 'The system instantly filters eligible donors by blood compatibility, availability, cooldown period, weight, and age.' },
-                { icon: MapPin, title: 'Proximity-Based Ranking', description: 'Eligible donors are ranked using a weighted scoring algorithm: distance (40%), eligibility (25%), availability (20%), and response history (15%).' },
-                { icon: Radio, title: 'Push Notifications Sent', description: 'Top-ranked donors within the initial radius receive real-time push notifications via Firebase Cloud Messaging.' },
-                { icon: Clock, title: 'Automatic Radius Expansion', description: 'If not enough donors respond within the configured wait time, the search radius automatically expands to reach more donors.' },
-                { icon: Heart, title: 'Real-Time Fulfillment', description: 'Hospitals track donor responses live. The search pauses once enough donors accept, restarts if one drops out, and ends when the blood is donated.' },
-              ].map((step, i, arr) => (
-                <WorkflowStep key={step.title} number={i + 1} {...step} isLast={i === arr.length - 1} />
-              ))}
+      <section className="section" aria-label="Key facts">
+        <div className="grid-4">
+          {FACTS.map((fact) => (
+            <div key={fact.label} className="stat-card">
+              <i style={{ background: fact.blob }} />
+              <strong>{fact.value}</strong>
+              <span>{fact.label}</span>
             </div>
-
-            {/* Visual Card */}
-            <div className="flex items-center justify-center">
-              <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-xl">
-                <div className="mb-4 flex items-center gap-2">
-                  <div className="h-3 w-3 rounded-full bg-red-500 animate-pulse" />
-                  <span className="text-sm font-medium text-red-600">LIVE EMERGENCY</span>
-                </div>
-                <div className="space-y-4">
-                  <div className="rounded-xl bg-red-50 p-4">
-                    <div className="text-3xl font-bold text-gray-900">O+</div>
-                    <div className="text-sm text-gray-600">3 units required urgently</div>
-                    <div className="mt-1 text-xs text-gray-400">City General Hospital, Mumbai</div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-lg bg-blue-50 p-3 text-center">
-                      <div className="text-2xl font-bold text-blue-600">12</div>
-                      <div className="text-xs text-blue-500">Notified</div>
-                    </div>
-                    <div className="rounded-lg bg-green-50 p-3 text-center">
-                      <div className="text-2xl font-bold text-green-600">3</div>
-                      <div className="text-xs text-green-500">Accepted</div>
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    {[
-                      { name: 'Amit S.', distance: '2.1 km', score: 87, status: 'Accepted', color: 'bg-green-500' },
-                      { name: 'Priya R.', distance: '3.4 km', score: 82, status: 'Accepted', color: 'bg-green-500' },
-                      { name: 'Rahul M.', distance: '4.8 km', score: 76, status: 'Arrived', color: 'bg-teal-500' },
-                    ].map((donor) => (
-                      <div key={donor.name} className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2">
-                        <div>
-                          <span className="text-sm font-medium text-gray-800">{donor.name}</span>
-                          <span className="ml-2 text-xs text-gray-400">{donor.distance} • Score: {donor.score}</span>
-                        </div>
-                        <span className={`${donor.color} rounded-full px-2 py-0.5 text-[10px] font-medium text-white`}>
-                          {donor.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="rounded-lg bg-orange-50 p-2 text-center text-xs text-orange-600">
-                    Radius expanded: 5 km → 10 km → 20 km
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
       </section>
 
-      {/* Features Grid */}
-      <section className="border-t border-gray-100 px-4 py-20 sm:px-6">
-        <div className="mx-auto max-w-7xl">
-          <h2 className="text-center text-3xl font-bold text-gray-900 sm:text-4xl">Platform Features</h2>
-          <p className="mt-3 text-center text-gray-500">Everything needed for a complete blood donation ecosystem</p>
-          <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                icon: Users, title: 'For Donors', color: 'from-blue-500 to-blue-600', bgLight: 'bg-blue-50 hover:border-blue-200',
-                items: ['Control your availability', 'Track donation history', 'Respond to emergencies instantly', 'Book appointments at blood banks', 'Register for donation camps'],
-              },
-              {
-                icon: Building2, title: 'For Hospitals', color: 'from-red-500 to-red-600', bgLight: 'bg-red-50 hover:border-red-200',
-                items: ['Create emergency requests', 'Real-time donor tracking', 'Donor response monitoring', 'Blood availability search', 'Emergency verification system'],
-              },
-              {
-                icon: Shield, title: 'For Blood Banks', color: 'from-green-500 to-green-600', bgLight: 'bg-green-50 hover:border-green-200',
-                items: ['Inventory management', 'Appointment slot scheduling', 'Organize donation camps', 'Record donations', 'Expiry tracking & alerts'],
-              },
-              {
-                icon: Zap, title: 'Smart Features', color: 'from-orange-500 to-orange-600', bgLight: 'bg-orange-50 hover:border-orange-200',
-                items: ['Eligibility engine with configurable rules', 'Weighted donor scoring algorithm', 'Automatic radius expansion', 'FCM push notifications', 'ML-ready scoring pipeline'],
-              },
-            ].map(({ icon: Icon, title, color, bgLight, items }) => (
-              <div key={title} className={`group rounded-2xl border border-gray-200 ${bgLight} p-6 transition-all shadow-sm hover:shadow-md`}>
-                <div className={`inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${color} shadow-lg`}>
-                  <Icon className="h-5 w-5 text-white" />
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <div className="eyebrow">Donation camps</div>
+            <h2 className="section-title mt-1.5">Camps coming up</h2>
+          </div>
+          <Link to="/camps" className="inline-link">All camps <ArrowRight className="h-4 w-4" /></Link>
+        </div>
+        {camps === null ? (
+          <p className="text-sm text-faint" role="status">Looking for camps…</p>
+        ) : camps.length ? (
+          <div className="grid-3">
+            {camps.map((camp) => (
+              <Link key={camp.id} to={`/camps/${camp.id}`} className="card">
+                <span className="date-pill">{formatDate(camp.date)}</span>
+                <h3 className="mt-3 text-lg">{camp.name}</h3>
+                <p className="mt-2 flex items-center gap-1.5 text-sm text-dim"><Calendar className="h-4 w-4" /> {camp.startTime} – {camp.endTime}</p>
+                <p className="mt-1 flex items-center gap-1.5 text-sm text-dim"><MapPin className="h-4 w-4" /> {camp.city}</p>
+                <p className="mt-3 text-xs text-faint">{camp.registeredCount} of {camp.capacity} places taken</p>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No camps are listed yet"
+            description="Approved camps appear here as soon as organisers add them."
+            action={!user && <Link to={registerPath('CAMP_ORGANIZER')} className="inline-link">Organising one? Register as a camp organiser →</Link>}
+          />
+        )}
+      </section>
+
+      {!user && (
+        <section className="section">
+          <div className="section-head">
+            <div>
+              <div className="eyebrow">For organisations</div>
+              <h2 className="section-title mt-1.5">Run a hospital, bank or camp? Join LifeLink.</h2>
+            </div>
+            <Link to="/login" className="inline-link">Organisation login →</Link>
+          </div>
+          <div className="grid-3">
+            {ORGS.map((org) => (
+              <div key={org.role} className="org-card" style={{ background: org.bg }}>
+                <img src={`/illustrations/${org.art}`} alt="" />
+                <div>
+                  <div>
+                    <h3>{org.title}</h3>
+                    <p>{org.text}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <Link to={registerPath(org.role)} className="inline-link">Register <ArrowRight className="h-4 w-4" /></Link>
+                    {org.info && <Link to={org.info} className="inline-link !font-semibold">How it works</Link>}
+                  </div>
                 </div>
-                <h3 className="mt-4 text-lg font-semibold text-gray-900">{title}</h3>
-                <ul className="mt-3 space-y-2">
-                  {items.map((item) => (
-                    <li key={item} className="flex items-start gap-2 text-sm text-gray-600">
-                      <ChevronRight className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400" />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
               </div>
             ))}
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* Stats */}
-      <section className="border-t border-gray-100 bg-gray-50/80 px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-4xl">
-          <p className="text-center text-xs text-gray-400 uppercase tracking-wider">Platform Capabilities</p>
-          <div className="mt-8 grid grid-cols-2 gap-8 sm:grid-cols-4">
-            {[
-              { value: 4, suffix: '', label: 'Expansion Stages', sub: '5 → 10 → 20 → 50 km' },
-              { value: 4, suffix: '', label: 'Scoring Factors', sub: 'Distance • Eligibility • Availability • History' },
-              { value: 8, suffix: '', label: 'Blood Groups', sub: 'All ABO+Rh types supported' },
-              { value: 5, suffix: '', label: 'User Roles', sub: 'Donor • Hospital • Bank • NGO • Admin' },
-            ].map(({ value, suffix, label, sub }) => (
-              <div key={label} className="text-center">
-                <div className="text-4xl font-bold text-gray-900">
-                  <AnimatedCounter target={value} suffix={suffix} />
-                </div>
-                <div className="mt-1 text-sm font-medium text-gray-700">{label}</div>
-                <div className="mt-0.5 text-xs text-gray-400">{sub}</div>
-              </div>
-            ))}
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <div className="eyebrow">How it works</div>
+            <h2 className="section-title mt-1.5">From the request to a donor on the way</h2>
           </div>
+          <Link to="/about" className="inline-link">Read more <ArrowRight className="h-4 w-4" /></Link>
         </div>
-      </section>
-
-      {/* CTA */}
-      <section className="px-4 py-20 sm:px-6">
-        <div className="mx-auto max-w-3xl text-center">
-          <h2 className="text-3xl font-bold text-gray-900 sm:text-4xl">Ready to save lives?</h2>
-          <p className="mt-4 text-gray-500">
-            Join LifeLink today and become part of an intelligent emergency response network.
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
-            <Link
-              to="/register"
-              className="group flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-500 to-red-600 px-8 py-3.5 font-semibold text-white shadow-xl shadow-red-500/20 hover:shadow-red-500/30 transition-all"
-            >
-              Create Account <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
-            <Link
-              to="/blood-search"
-              className="rounded-xl border border-gray-300 bg-white px-8 py-3.5 font-semibold text-gray-700 hover:bg-gray-50 hover:border-gray-400 transition-all shadow-sm"
-            >
-              Search Blood Availability
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-gray-200 bg-gray-50 px-4 py-8 sm:px-6">
-        <div className="mx-auto max-w-7xl">
-          <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-red-500 to-red-600">
-                <Droplet className="h-4 w-4 text-white" />
-              </div>
-              <span className="font-semibold text-gray-700">LifeLink</span>
+        <div className="grid-3">
+          {STEPS.map((step, i) => (
+            <div key={step.title} className="how-card">
+              <div className="how-art"><img src={`/illustrations/${step.art}`} alt="" /></div>
+              <span className="text-sm font-extrabold text-coral">0{i + 1}</span>
+              <h3 className="mt-0.5 text-lg">{step.title}</h3>
+              <p className="mt-1.5 text-sm text-dim">{step.text}</p>
             </div>
-            <p className="text-center text-xs text-gray-400">
-              Smart Blood Donation & Emergency Response Platform.
-              Eligibility screening is informational only — final eligibility is determined by medical professionals.
+          ))}
+        </div>
+      </section>
+
+      <section className="section" id="eligibility">
+        <div className="band">
+          <div>
+            <div className="eyebrow">Quick check</div>
+            <h2 className="section-title mt-1.5">Can you donate today?</h2>
+            <p className="mt-3 max-w-lg text-dim">
+              A few questions give you a general idea using the same limits LifeLink applies to donors. The final decision always belongs to the doctor at the blood bank.
             </p>
+            <img src="/illustrations/eligibility.svg" alt="" className="mt-6 hidden w-60 sm:block" />
+          </div>
+          <div className="card"><EligibilityCheck /></div>
+        </div>
+      </section>
+
+      <section className="section pb-14">
+        <div className="callout">
+          <div>
+            <h3 className="text-lg">Ready to help?</h3>
+            <p className="mt-1 text-sm text-dim">Register once. We only alert you when someone nearby needs your blood group.</p>
+          </div>
+          <div className="form-actions">
+            <Link to={cta.to} className="btn btn-primary">{cta.label}</Link>
+            <Link to="/donate" className="btn btn-outline">Why donate?</Link>
           </div>
         </div>
-      </footer>
-    </div>
+      </section>
+    </PageShell>
   );
 }
