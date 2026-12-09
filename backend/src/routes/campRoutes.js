@@ -29,6 +29,18 @@ router.get('/', asyncHandler(campController.listCamps));
 
 /**
  * @swagger
+ * /camps/mine:
+ *   get:
+ *     summary: The signed-in blood bank's or NGO's own camps, in every state, with their check-in codes
+ *     tags: [Camps]
+ *     responses:
+ *       200:
+ *         description: "{ organisation, camps }; organisation is null until the organisation is registered"
+ */
+router.get('/mine', authenticate, authorize('BLOOD_BANK', 'CAMP_ORGANIZER'), asyncHandler(campController.listMyCamps));
+
+/**
+ * @swagger
  * /camps/{id}:
  *   get:
  *     summary: Get camp detail

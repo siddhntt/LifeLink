@@ -215,7 +215,7 @@ See [docs/emergency-workflow.md](docs/emergency-workflow.md) for the complete st
 | `/api/emergencies` | CRUD + respond + status updates | HOSPITAL, DONOR |
 | `/api/blood-banks` | Register, inventory, slots, donations, search | BLOOD_BANK |
 | `/api/blood-requests` | CRUD for normal blood requests | HOSPITAL |
-| `/api/camps` | List, create, register, check-in | Various |
+| `/api/camps` | List and read (public), `mine` (own camps with check-in code), create, register, check-in | Various |
 | `/api/appointments` | Book, list, update status | DONOR, BLOOD_BANK |
 | `/api/notifications` | List, read, device tokens, preferences | Auth |
 | `/api/locations` | Nearby search (blood banks, hospitals, camps) | Optional |

@@ -104,10 +104,24 @@ async function listBloodBanks(req, res) {
 }
 
 async function getBloodBank(req, res) {
+  // Public page: only what people need to find and call the blood bank. The registration
+  // number, contact email, owner account and verification notes stay private.
   const bank = await prisma.bloodBank.findFirst({
     where: { id: req.params.id, verificationStatus: 'VERIFIED' },
-    include: {
-      inventory: { where: { status: 'AVAILABLE', availableUnits: { gt: 0 } } },
+    select: {
+      id: true,
+      name: true,
+      address: true,
+      city: true,
+      state: true,
+      latitude: true,
+      longitude: true,
+      contactPhone: true,
+      inventoryUpdatedAt: true,
+      inventory: {
+        where: { status: 'AVAILABLE', availableUnits: { gt: 0 } },
+        select: { id: true, bloodGroup: true, componentType: true, availableUnits: true, expiryDate: true },
+      },
     },
   });
   if (!bank) throw new AppError('Blood bank not found', 404, 'NOT_FOUND');

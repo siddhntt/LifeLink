@@ -54,6 +54,7 @@ async function listCamps(req, res) {
   const camps = await prisma.donationCamp.findMany({
     where,
     orderBy: { date: 'asc' },
+    omit: { qrCode: true }, // the check-in code is only for the organiser and people at the camp
     include: {
       bloodBank: { select: { name: true } },
       ngo: { select: { name: true } },
@@ -62,9 +63,31 @@ async function listCamps(req, res) {
   sendSuccess(res, camps);
 }
 
+// The signed-in organiser's own camps in every state, with the check-in code they show at the camp.
+async function listMyCamps(req, res) {
+  const { user } = req;
+  let owner = null;
+  if (user.role === 'BLOOD_BANK' && user.bloodBank) {
+    owner = { where: { bloodBankId: user.bloodBank.id }, organisation: { type: 'BLOOD_BANK', ...pickOrganisation(user.bloodBank) } };
+  } else if (user.role === 'CAMP_ORGANIZER' && user.ngo) {
+    owner = { where: { ngoId: user.ngo.id }, organisation: { type: 'NGO', ...pickOrganisation(user.ngo) } };
+  }
+
+  // No organisation yet: nothing to list, and the page can say so.
+  if (!owner) return sendSuccess(res, { organisation: null, camps: [] });
+
+  const camps = await prisma.donationCamp.findMany({ where: owner.where, orderBy: { date: 'desc' } });
+  sendSuccess(res, { organisation: owner.organisation, camps });
+}
+
+function pickOrganisation({ id, name, city, verificationStatus }) {
+  return { id, name, city, verificationStatus };
+}
+
 async function getCamp(req, res) {
   const camp = await prisma.donationCamp.findUnique({
     where: { id: req.params.id },
+    omit: { qrCode: true },
     include: {
       bloodBank: { select: { name: true, contactPhone: true } },
       ngo: { select: { name: true, contactPhone: true } },
@@ -170,6 +193,7 @@ async function updateAppointment(req, res) {
 }
 
 module.exports = {
+  listMyCamps,
   registerNGO,
   createCamp,
   listCamps,

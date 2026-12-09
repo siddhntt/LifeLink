@@ -102,6 +102,7 @@ async function getDashboard(req, res) {
     prisma.donationCamp.findMany({
       where: { status: 'APPROVED', date: { gte: new Date() } },
       orderBy: { date: 'asc' },
+      omit: { qrCode: true },
       take: 5,
     }),
     prisma.notification.findMany({
