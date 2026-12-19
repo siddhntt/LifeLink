@@ -113,7 +113,7 @@ function DonorRouteMap({ hospital, donorPos, routeCoords, setRouteCoords }) {
   const hospPos = [hospital.latitude, hospital.longitude];
 
   return (
-    <div className="h-64 overflow-hidden rounded-xl ring-1 ring-gray-200">
+    <div className="h-64 lg:h-96 overflow-hidden rounded-xl ring-1 ring-gray-200">
       <MapContainer
         center={hospPos}
         zoom={13}
@@ -307,107 +307,21 @@ export default function EmergencyResponsePage() {
   const isActive = !['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(request.status);
   const trackingUi = STATUS_UI[trackingStatus];
   const TrackingIcon = trackingUi.icon;
+  const showNavigationMap = hasAccepted && request.hospital?.latitude && request.hospital?.longitude;
+  const hasRightColumn = (!hasAccepted && isActive) || showNavigationMap;
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-lg space-y-4">
+      <div className="space-y-6">
         {/* Emergency Banner */}
-        <div className="rounded-xl bg-red-50 p-5 text-center ring-1 ring-red-200">
-          <h1 className="text-xl font-bold text-red-800">Emergency Blood Required</h1>
-          <p className="mt-2 text-4xl font-bold text-red-600">{BLOOD_GROUP_LABELS[request.bloodGroup]}</p>
+        <div className="flex flex-col items-center justify-between gap-2 rounded-xl bg-red-50 p-5 text-center ring-1 ring-red-200 sm:flex-row sm:px-6 sm:text-left">
+          <h1 className="text-xl font-bold text-red-800 sm:text-2xl">Emergency Blood Required</h1>
+          <p className="text-4xl font-bold text-red-600">{BLOOD_GROUP_LABELS[request.bloodGroup]}</p>
         </div>
-
-        {/* Details */}
-        <div className="rounded-xl bg-white p-5 shadow-sm space-y-3">
-          <div className="flex justify-between"><span className="text-gray-600">Hospital</span><span className="font-medium">{request.hospital?.name}</span></div>
-          <div className="flex justify-between"><span className="text-gray-600">Units Required</span><span className="font-medium">{request.requiredUnits}</span></div>
-          <div className="flex justify-between"><span className="text-gray-600">Required By</span><span className="font-medium">{formatDateTime(request.requiredBy)}</span></div>
-          {request.instructions && (
-            <div><span className="text-gray-600">Instructions:</span><p className="mt-1 text-sm">{request.instructions}</p></div>
-          )}
-          <p className="text-xs text-gray-400 pt-1">Patient identity is not shared. Only respond if you are available and eligible.</p>
-        </div>
-
-        {/* Accept / Decline (shown if not yet accepted) */}
-        {!hasAccepted && isActive && (
-          <div className="flex gap-3">
-            <button onClick={() => respond('ACCEPTED')} disabled={responding}
-              className="flex-1 rounded-xl bg-green-600 py-3 font-semibold text-white hover:bg-green-700 disabled:opacity-50 transition-colors">
-              {responding ? 'Processing...' : 'Accept'}
-            </button>
-            <button onClick={() => respond('REJECTED')} disabled={responding}
-              className="flex-1 rounded-xl border border-gray-300 py-3 font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors">
-              Decline
-            </button>
-          </div>
-        )}
-
-        {/* Live Location Tracking (shown after accepting) */}
-        {hasAccepted && isActive && (
-          <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-gray-900 flex items-center gap-2">
-                <Navigation className="h-5 w-5 text-blue-600" />
-                Live Location Sharing
-              </h2>
-              {lastUpdateTime && trackingStatus === STATUS.ACTIVE && (
-                <span className="text-xs text-gray-400">
-                  Updated {Math.round((Date.now() - lastUpdateTime) / 1000)}s ago
-                </span>
-              )}
-            </div>
-
-            {/* Status indicator */}
-            <div className={`mb-4 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${trackingUi.color}`}>
-              <TrackingIcon className="h-4 w-4 flex-shrink-0" />
-              <span>{trackingUi.text}</span>
-              {trackingStatus === STATUS.ACTIVE && (
-                <span className="ml-auto h-2 w-2 animate-pulse rounded-full bg-green-500" />
-              )}
-            </div>
-
-            {/* Privacy notice */}
-            <p className="mb-4 text-xs text-gray-500">
-              📍 Your location is shared <strong>only</strong> with the hospital during this emergency.
-              It stops automatically when you click Stop or when the emergency ends.
-            </p>
-
-            {/* Browser limitation notice */}
-            {!('geolocation' in navigator) && (
-              <div className="mb-3 rounded-lg bg-orange-50 p-3 text-xs text-orange-700 ring-1 ring-orange-200">
-                ⚠ Your browser does not support location sharing. Please use a modern browser.
-              </div>
-            )}
-
-            {/* Buttons */}
-            <div className="flex gap-3">
-              {(trackingStatus === STATUS.IDLE || trackingStatus === STATUS.STOPPED || trackingStatus === STATUS.DENIED || trackingStatus === STATUS.UNAVAILABLE) && (
-                <button
-                  onClick={startTracking}
-                  disabled={!('geolocation' in navigator)}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                >
-                  <Navigation className="h-4 w-4" />
-                  Start Live Location Sharing
-                </button>
-              )}
-
-              {(trackingStatus === STATUS.ACTIVE || trackingStatus === STATUS.REQUESTING || trackingStatus === STATUS.DISCONNECTED) && (
-                <button
-                  onClick={stopTracking}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-lg border border-red-300 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
-                >
-                  <XCircle className="h-4 w-4" />
-                  Stop Live Location Sharing
-                </button>
-              )}
-            </div>
-          </div>
-        )}
 
         {/* Accepted success */}
         {hasAccepted && (
-          <div className="flex items-center gap-2 rounded-xl bg-green-50 p-4 ring-1 ring-green-200">
+          <div className="flex items-center gap-3 rounded-xl bg-green-50 p-4 ring-1 ring-green-200">
             <CheckCircle className="h-5 w-5 text-green-600 flex-shrink-0" />
             <div>
               <p className="font-medium text-green-800">You have accepted this request</p>
@@ -416,29 +330,129 @@ export default function EmergencyResponsePage() {
           </div>
         )}
 
-        {/* Navigation Map (shown after accepting) */}
-        {hasAccepted && request.hospital?.latitude && request.hospital?.longitude && (
-          <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
-            <h2 className="mb-3 font-semibold text-gray-900 flex items-center gap-2">
-              <MapPin className="h-5 w-5 text-red-500" />
-              Navigate to Hospital
-            </h2>
-            <DonorRouteMap
-              hospital={request.hospital}
-              donorPos={donorPos}
-              routeCoords={routeCoords}
-              setRouteCoords={setRouteCoords}
-            />
-            <a
-              href={`https://www.google.com/maps/dir/?api=1&destination=${request.hospital.latitude},${request.hospital.longitude}`}
-              target="_blank" rel="noopener noreferrer"
-              className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
-            >
-              <ExternalLink className="h-4 w-4" />
-              Open in Google Maps
-            </a>
+        <div className={hasRightColumn ? 'grid gap-6 lg:grid-cols-12 items-start' : 'space-y-4'}>
+          {/* Left / Main Info Column */}
+          <div className={`space-y-4 ${hasRightColumn ? (showNavigationMap ? 'lg:col-span-5' : 'lg:col-span-7') : ''}`}>
+            {/* Details */}
+            <div className="rounded-xl bg-white p-5 shadow-sm space-y-3">
+              <div className="flex justify-between gap-4"><span className="text-gray-600">Hospital</span><span className="font-medium text-right">{request.hospital?.name}</span></div>
+              <div className="flex justify-between gap-4"><span className="text-gray-600">Units Required</span><span className="font-medium">{request.requiredUnits}</span></div>
+              <div className="flex justify-between gap-4"><span className="text-gray-600">Required By</span><span className="font-medium text-right">{formatDateTime(request.requiredBy)}</span></div>
+              {request.instructions && (
+                <div><span className="text-gray-600">Instructions:</span><p className="mt-1 text-sm">{request.instructions}</p></div>
+              )}
+              <p className="text-xs text-gray-400 pt-1">Patient identity is not shared. Only respond if you are available and eligible.</p>
+            </div>
+
+            {/* Live Location Tracking (shown after accepting) */}
+            {hasAccepted && isActive && (
+              <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-semibold text-gray-900 flex items-center gap-2">
+                    <Navigation className="h-5 w-5 text-blue-600" />
+                    Live Location Sharing
+                  </h2>
+                  {lastUpdateTime && trackingStatus === STATUS.ACTIVE && (
+                    <span className="text-xs text-gray-400">
+                      Updated {Math.round((Date.now() - lastUpdateTime) / 1000)}s ago
+                    </span>
+                  )}
+                </div>
+
+                {/* Status indicator */}
+                <div className={`mb-4 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${trackingUi.color}`}>
+                  <TrackingIcon className="h-4 w-4 flex-shrink-0" />
+                  <span>{trackingUi.text}</span>
+                  {trackingStatus === STATUS.ACTIVE && (
+                    <span className="ml-auto h-2 w-2 animate-pulse rounded-full bg-green-500" />
+                  )}
+                </div>
+
+                {/* Privacy notice */}
+                <p className="mb-4 text-xs text-gray-500">
+                  📍 Your location is shared <strong>only</strong> with the hospital during this emergency.
+                  It stops automatically when you click Stop or when the emergency ends.
+                </p>
+
+                {/* Browser limitation notice */}
+                {!('geolocation' in navigator) && (
+                  <div className="mb-3 rounded-lg bg-orange-50 p-3 text-xs text-orange-700 ring-1 ring-orange-200">
+                    ⚠ Your browser does not support location sharing. Please use a modern browser.
+                  </div>
+                )}
+
+                {/* Buttons */}
+                <div className="flex gap-3">
+                  {(trackingStatus === STATUS.IDLE || trackingStatus === STATUS.STOPPED || trackingStatus === STATUS.DENIED || trackingStatus === STATUS.UNAVAILABLE) && (
+                    <button
+                      onClick={startTracking}
+                      disabled={!('geolocation' in navigator)}
+                      className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                    >
+                      <Navigation className="h-4 w-4" />
+                      Start Live Location Sharing
+                    </button>
+                  )}
+
+                  {(trackingStatus === STATUS.ACTIVE || trackingStatus === STATUS.REQUESTING || trackingStatus === STATUS.DISCONNECTED) && (
+                    <button
+                      onClick={stopTracking}
+                      className="flex-1 flex items-center justify-center gap-2 rounded-lg border border-red-300 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Stop Live Location Sharing
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        )}
+
+          {/* Right / Action or Map Column */}
+          {hasRightColumn && (
+            <div className={showNavigationMap ? 'lg:col-span-7' : 'lg:col-span-5'}>
+              {/* Accept / Decline (shown if not yet accepted) */}
+              {!hasAccepted && isActive && (
+                <div className="rounded-xl bg-white p-5 shadow-sm">
+                  <div className="flex gap-3">
+                    <button onClick={() => respond('ACCEPTED')} disabled={responding}
+                      className="flex-1 rounded-xl bg-green-600 py-3 font-semibold text-white hover:bg-green-700 disabled:opacity-50 transition-colors">
+                      {responding ? 'Processing...' : 'Accept'}
+                    </button>
+                    <button onClick={() => respond('REJECTED')} disabled={responding}
+                      className="flex-1 rounded-xl border border-gray-300 py-3 font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors">
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Navigation Map (shown after accepting) */}
+              {showNavigationMap && (
+                <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
+                  <h2 className="mb-3 font-semibold text-gray-900 flex items-center gap-2">
+                    <MapPin className="h-5 w-5 text-red-500" />
+                    Navigate to Hospital
+                  </h2>
+                  <DonorRouteMap
+                    hospital={request.hospital}
+                    donorPos={donorPos}
+                    routeCoords={routeCoords}
+                    setRouteCoords={setRouteCoords}
+                  />
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${request.hospital.latitude},${request.hospital.longitude}`}
+                    target="_blank" rel="noopener noreferrer"
+                    className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Open in Google Maps
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Request ended */}
         {!isActive && (
