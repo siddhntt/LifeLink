@@ -115,11 +115,13 @@ async function getBloodBank(req, res) {
 }
 
 async function getInventory(req, res) {
-  const bloodBank = req.user.bloodBank;
-  const bankId = bloodBank?.id || req.params.id;
+  const bloodBankId = req.params.id === 'me'
+    ? req.user?.bloodBank?.id
+    : (req.params.id || req.user?.bloodBank?.id);
+  if (!bloodBankId) throw new AppError('Blood bank profile not found', 404, 'NOT_FOUND');
 
   const inventory = await prisma.bloodInventory.findMany({
-    where: { bloodBankId: bankId },
+    where: { bloodBankId },
     orderBy: [{ bloodGroup: 'asc' }, { expiryDate: 'asc' }],
   });
   sendSuccess(res, inventory);
@@ -220,9 +222,17 @@ async function createAppointmentSlot(req, res) {
 }
 
 async function getSlots(req, res) {
-  const bloodBankId = req.user.bloodBank?.id || req.params.id;
+  const bloodBankId = req.params.id === 'me'
+    ? req.user?.bloodBank?.id
+    : (req.params.id || req.user?.bloodBank?.id);
+  if (!bloodBankId) throw new AppError('Blood bank profile not found', 404, 'NOT_FOUND');
+
+  // Compare against start of today (UTC) because slot dates are stored at 00:00:00Z
+  const todayStart = new Date();
+  todayStart.setUTCHours(0, 0, 0, 0);
+
   const slots = await prisma.appointmentSlot.findMany({
-    where: { bloodBankId, isActive: true, date: { gte: new Date() } },
+    where: { bloodBankId, isActive: true, date: { gte: todayStart } },
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
   });
   sendSuccess(res, slots);
